@@ -34,6 +34,7 @@ class SystemProfile:
     is_vm: bool
     vm_type: str | None
     power_daemon: str | None  # "tuned-ppd", "power-profiles-daemon", "tlp", "auto-cpufreq", None
+    display_manager: str | None  # "sddm", "gdm", "lightdm", "ly", "greetd", None
     has_systemd: bool
     missing_binaries: list[str] = field(default_factory=list)
 
@@ -85,6 +86,8 @@ PACKAGE_GROUPS: tuple[PackageGroup, ...] = (
         arch_official=(
             "niri",
             "quickshell",
+            "foot",
+            "jq",
             "xwayland-satellite",
             "xdg-desktop-portal-gtk",
             "polkit-gnome",
@@ -94,6 +97,8 @@ PACKAGE_GROUPS: tuple[PackageGroup, ...] = (
         ),
         fedora=(
             "niri",
+            "foot",
+            "jq",
             "xwayland-satellite",
             "xdg-desktop-portal-gtk",
             "polkit-gnome",
@@ -170,6 +175,15 @@ PACKAGE_GROUPS: tuple[PackageGroup, ...] = (
         arch_official=("ffmpeg",),
         arch_aur=("gpu-screen-recorder",),
         fedora=("ffmpeg",),
+    ),
+    PackageGroup(
+        id="greeter",
+        title="Nilastia Greeter (greetd + cage + foot)",
+        description="Dark/sarcastic TUI login manager; auto-skipped if SDDM/GDM/etc. is enabled",
+        required=False,
+        default_enabled=True,
+        arch_official=("greetd", "cage", "foot"),
+        fedora=("greetd", "cage", "foot"),
     ),
     PackageGroup(
         id="power_daemon",
@@ -262,6 +276,22 @@ def _detect_power_daemon() -> str | None:
     return None
 
 
+def _detect_display_manager() -> str | None:
+    if not shutil.which("systemctl"):
+        return None
+    for dm in ("sddm", "gdm", "lightdm", "ly", "greetd"):
+        try:
+            res = subprocess.run(
+                ["systemctl", "is-enabled", "--quiet", dm],
+                timeout=3,
+            )
+            if res.returncode == 0:
+                return dm
+        except Exception:
+            pass
+    return None
+
+
 def detect_system(preferred_aur: str | None = None) -> SystemProfile:
     """Inspect OS family, package manager, VM status, and active power daemon."""
     osr = _read_os_release()
@@ -295,6 +325,7 @@ def detect_system(preferred_aur: str | None = None) -> SystemProfile:
     aur_helper = preferred_aur if (preferred_aur and shutil.which(preferred_aur)) else _detect_aur_helper()
     is_vm, vm_type = _detect_vm()
     power_daemon = _detect_power_daemon()
+    display_manager = _detect_display_manager()
     has_systemd = Path("/run/systemd/system").is_dir()
 
     required_bins = ("git", "cmake", "python3", "niri", "quickshell", "pipewire")
@@ -309,6 +340,7 @@ def detect_system(preferred_aur: str | None = None) -> SystemProfile:
         is_vm=is_vm,
         vm_type=vm_type,
         power_daemon=power_daemon,
+        display_manager=display_manager,
         has_systemd=has_systemd,
         missing_binaries=missing_bins,
     )

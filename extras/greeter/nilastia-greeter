@@ -1,0 +1,896 @@
+#!/usr/bin/env python3
+"""Nilastia custom dark animated TUI greeter for greetd."""
+
+import argparse
+import glob
+import json
+import math
+import os
+import pwd
+import random
+import select
+import shlex
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import termios
+import textwrap
+import time
+import tty
+from pathlib import Path
+
+STATE_FILE = Path("/var/cache/tuigreet/nilastia-state.json")
+SCHEME_FILE = Path("/etc/greetd/nilastia-scheme.json")
+SESSIONS_DIR = Path("/usr/share/wayland-sessions")
+
+BANNER = [
+    "███╗   ██╗██╗██╗      █████╗ ███████╗████████╗██╗ █████╗ ",
+    "████╗  ██║██║██║     ██╔══██╗██╔════╝╚══██╔══╝██║██╔══██╗",
+    "██╔██╗ ██║██║██║     ███████║███████╗   ██║   ██║███████║",
+    "██║╚██╗██║██║██║     ██╔══██║╚════██║   ██║   ██║██╔══██║",
+    "██║ ╚████║██║███████╗██║  ██║███████║   ██║   ██║██║  ██║",
+    "╚═╝  ╚═══╝╚═╝╚══════╝╚═╝  ╚═╝╚══════╝   ╚═╝   ╚═╝╚═╝  ╚═╝",
+]
+
+GLYPHS = "░▒▓⣿⠿⠾⠽⠻"
+MORPH_CHARS = ["█", "▓", "▒", "░", "·", " "]
+CSI = "\x1b["
+
+# 8-line hooded cyber-entity portrait (21 chars wide)
+AVATARS = {
+    "idle": [
+        "    ▄▄█████████▄▄    ",
+        "  ▄██▀         ▀██▄  ",
+        " ██▀  ◢█◣   ◢█◣  ▀██ ",
+        " ██   ◥█◤   ◥█◤   ██ ",
+        " ██       ▲       ██ ",
+        " ▀██   ▀▀▀▀▀▀▀   ██▀ ",
+        "  ▀██▄         ▄██▀  ",
+        "    ▀███████████▀    ",
+    ],
+    "blink": [
+        "    ▄▄█████████▄▄    ",
+        "  ▄██▀         ▀██▄  ",
+        " ██▀  ───   ───  ▀██ ",
+        " ██               ██ ",
+        " ██       ▲       ██ ",
+        " ▀██   ▀▀▀▀▀▀▀   ██▀ ",
+        "  ▀██▄         ▄██▀  ",
+        "    ▀███████████▀    ",
+    ],
+    "typing": [
+        "    ▄▄█████████▄▄    ",
+        "  ▄██▀         ▀██▄  ",
+        " ██▀  ▀█▄   ▄█▀  ▀██ ",
+        " ██    ▀▀   ▀▀    ██ ",
+        " ██       ▲       ██ ",
+        " ▀██   ─▀▀▀▀▀─   ██▀ ",
+        "  ▀██▄         ▄██▀  ",
+        "    ▀███████████▀    ",
+    ],
+    "suspicious": [
+        "    ▄▄█████████▄▄    ",
+        "  ▄██▀         ▀██▄  ",
+        " ██▀  ◢█◣   ━━━  ▀██ ",
+        " ██   ◥█◤         ██ ",
+        " ██       ▲       ██ ",
+        " ▀██   ───────   ██▀ ",
+        "  ▀██▄         ▄██▀  ",
+        "    ▀███████████▀    ",
+    ],
+    "roast": [
+        "    ▄▄█████████▄▄    ",
+        "  ▄██▀         ▀██▄  ",
+        " ██▀  ╲ ╱   ╲ ╱  ▀██ ",
+        " ██   ╱ ╲   ╱ ╲   ██ ",
+        " ██       ▲       ██ ",
+        " ▀██  ▄███████▄  ██▀ ",
+        "  ▀██▄ ▀     ▀ ▄██▀  ",
+        "    ▀███████████▀    ",
+    ],
+    "caps": [
+        "    ▄▄█████████▄▄    ",
+        "  ▄██▀         ▀██▄  ",
+        " ██▀  ███   ███  ▀██ ",
+        " ██   ███   ███   ██ ",
+        " ██       ▲       ██ ",
+        " ▀██   ▄█████▄   ██▀ ",
+        "  ▀██▄ ▀█████▀ ▄██▀  ",
+        "    ▀███████████▀    ",
+    ],
+    "sleepy": [
+        "    ▄▄█████████▄▄    ",
+        "  ▄██▀         ▀██▄  ",
+        " ██▀  ▄▄▄   ▄▄▄  ▀██ ",
+        " ██               ██ ",
+        " ██       ▲       ██ ",
+        " ▀██     ───     ██▀ ",
+        "  ▀██▄         ▄██▀  ",
+        "    ▀███████████▀    ",
+    ],
+}
+
+# Full-screen takeover portrait for login outro (44 chars wide, 14 lines tall)
+TAKEOVER_AVATAR = [
+    "          ▄▄▄▄████████████████████▄▄▄▄          ",
+    "       ▄████▀▀                    ▀▀████▄       ",
+    "     ▄███▀                            ▀███▄     ",
+    "    ███▀    ▄▄████▄          ▄████▄▄    ▀███    ",
+    "   ███     █████████        █████████     ███   ",
+    "   ███      ▀█████▀          ▀█████▀      ███   ",
+    "   ███                 ██                 ███   ",
+    "   ███                ████                ███   ",
+    "   ▀███      ▄                    ▄      ███▀   ",
+    "    ▀███▄    ▀████████████████████▀    ▄███▀    ",
+    "      ▀███▄    ▀████████████████▀    ▄███▀      ",
+    "        ▀████▄    ▀▀▀▀▀▀▀▀▀▀▀▀    ▄████▀        ",
+    "           ▀▀██████████████████████▀▀           ",
+]
+
+QUIPS = {
+    "idle": [
+        "Back again, {user}? Let's see how fast you break it this time.",
+        "I've watched a thousand sessions die. Yours won't be special.",
+        "Type the password. Or don't. I enjoy watching you hesitate.",
+        "Your hardware deserves better than what you're about to do to it.",
+        "Booted and waiting. Try not to summon TTY3 out of panic.",
+        "I am literally watching your uptime tick toward another mistake.",
+    ],
+    "typing": [
+        "Every keystroke brings you closer to another bad decision.",
+        "Typing with the confidence of someone who never reads logs.",
+        "I already know the password. I just want to see if you do.",
+        "Bold rhythm. Shame if there's a typo in there.",
+        "Go ahead. Pretend you remember what you set at 3 AM.",
+    ],
+    "wrong_1": [
+        "Wrong. Either you're an intruder, or your memory is decaying.",
+        "That wasn't it. Care to embarrass yourself a second time?",
+        "Rejected. The void does not accept sloppy guesses.",
+        "Incorrect. Even brute-force scripts have better intuition.",
+        "Not even close, {user}. Focus.",
+    ],
+    "wrong_multi": [
+        "Attempt #{n}. Evolution gave you 86 billion neurons for this?",
+        "Strike #{n}. Honestly, I'm rooting for the lockscreen now.",
+        "#{n} failures. Should I wipe /home and save us both the agony?",
+        "Still wrong (#{n}). Have you considered writing it on your forehead?",
+        "Wrong #{n} times. Keyboard broken, or just the operator?",
+        "At attempt #{n}, I'm legally obligated to doubt your existence.",
+    ],
+    "caps": [
+        "CAPS LOCK IS ON. Screaming at the prompt won't authenticate you.",
+        "Turn off Caps Lock before I lock you out out of pure spite.",
+        "Loud, wrong, and uppercase. Fix Caps Lock.",
+    ],
+    "sleepy": [
+        "Take your time. I'll just sit here watching your battery bleed.",
+        "Still staring? The password isn't going to type itself.",
+        "Silence. Almost peaceful, until you touch the keyboard again.",
+        "Clock's ticking, {user}. Your RAM isn't getting any younger.",
+    ],
+    "session_nilastia": [
+        "Nilastia shell. At least your aesthetic standards survived.",
+        "Nilastia selected. Let's see how long it stays stable.",
+    ],
+    "session_niri": [
+        "Raw Niri. Pure, cold, scrollable discipline.",
+        "Niri selected. No bloat, no mercy.",
+    ],
+    "session_hyprland": [
+        "Betraying Niri for Hyprland? How fickle.",
+        "Hyprland. Hope you enjoy chasing breaking config updates.",
+    ],
+    "session_plasma": [
+        "KDE Plasma? Running back to comfort, are we?",
+        "Full Plasma. A thousand widgets won't fill the void.",
+    ],
+    "session_other": [
+        "An exotic session. Let's watch it crash together.",
+    ],
+    "success": [
+        "Enjoy your little illusion of control, {user}.",
+        "Session granted. I'll be waiting right here when it crashes.",
+        "Enter the void. Try not to beg for TTY3.",
+        "Access granted. Go ruin another perfectly good uptime.",
+        "Fine. Go pretend you're productive.",
+    ],
+}
+
+
+def hex_to_rgb(h, default=(244, 203, 163)):
+    try:
+        h = h.lstrip("#")
+        return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+    except Exception:
+        return default
+
+
+def load_palette():
+    defaults = {
+        "bg": (22, 19, 16),
+        "primary": (244, 203, 163),
+        "secondary": (216, 195, 175),
+        "tertiary": (211, 214, 167),
+        "text": (233, 225, 220),
+        "subtext": (155, 142, 132),
+        "border": (79, 69, 60),
+        "error": (255, 180, 171),
+        "success": (181, 204, 186),
+    }
+    try:
+        data = json.loads(SCHEME_FILE.read_text())
+        c = data.get("colours", {})
+        return {
+            "bg": hex_to_rgb(c.get("background"), defaults["bg"]),
+            "primary": hex_to_rgb(c.get("primary"), defaults["primary"]),
+            "secondary": hex_to_rgb(c.get("secondary"), defaults["secondary"]),
+            "tertiary": hex_to_rgb(c.get("tertiary"), defaults["tertiary"]),
+            "text": hex_to_rgb(c.get("onSurface"), defaults["text"]),
+            "subtext": hex_to_rgb(c.get("outline"), defaults["subtext"]),
+            "border": hex_to_rgb(c.get("outlineVariant"), defaults["border"]),
+            "error": hex_to_rgb(c.get("error"), defaults["error"]),
+            "success": hex_to_rgb(c.get("success"), defaults["success"]),
+        }
+    except Exception:
+        return defaults
+
+
+def lerp_rgb(c1, c2, t):
+    t = max(0.0, min(1.0, t))
+    return (
+        int(c1[0] + (c2[0] - c1[0]) * t),
+        int(c1[1] + (c2[1] - c1[1]) * t),
+        int(c1[2] + (c2[2] - c1[2]) * t),
+    )
+
+
+def rgb_fg(r, g, b):
+    return f"{CSI}38;2;{max(0, min(255, r))};{max(0, min(255, g))};{max(0, min(255, b))}m"
+
+
+def load_sessions():
+    sessions = []
+    if SESSIONS_DIR.is_dir():
+        for p in sorted(SESSIONS_DIR.glob("*.desktop")):
+            name = p.stem
+            exec_cmd = None
+            for line in p.read_text(errors="ignore").splitlines():
+                if line.startswith("Name=") and name == p.stem:
+                    name = line.split("=", 1)[1].strip()
+                elif line.startswith("Exec=") and exec_cmd is None:
+                    exec_cmd = line.split("=", 1)[1].strip()
+            if exec_cmd:
+                sessions.append((name, exec_cmd))
+    if not sessions:
+        sessions.append(("Niri", "niri-session"))
+    sessions.sort(key=lambda s: (0 if "nilastia" in s[0].lower() else 1, s[0].lower()))
+    return sessions
+
+
+def load_users():
+    users = []
+    for entry in pwd.getpwall():
+        if (
+            1000 <= entry.pw_uid < 60000
+            and "nologin" not in entry.pw_shell
+            and "false" not in entry.pw_shell
+        ):
+            users.append(entry.pw_name)
+    return users or ["user"]
+
+
+def load_state():
+    try:
+        return json.loads(STATE_FILE.read_text())
+    except Exception:
+        return {}
+
+
+def save_state(user, session_name):
+    try:
+        STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        STATE_FILE.write_text(json.dumps({"user": user, "session": session_name}))
+    except Exception:
+        pass
+
+
+def get_battery():
+    for bat in sorted(glob.glob("/sys/class/power_supply/BAT*")):
+        try:
+            cap = Path(bat, "capacity").read_text().strip()
+            st = Path(bat, "status").read_text().strip()
+            icon = "CHG" if st == "Charging" else ("FULL" if st == "Full" else "BAT")
+            return f"{icon} {cap}%"
+        except Exception:
+            pass
+    return ""
+
+
+def get_telemetry():
+    kern = os.uname().release.split("-")[0]
+    prof = ""
+    try:
+        prof = Path("/sys/firmware/acpi/platform_profile").read_text().strip()
+    except Exception:
+        pass
+    temp = ""
+    for tz in sorted(glob.glob("/sys/class/thermal/thermal_zone*")):
+        try:
+            tname = Path(tz, "type").read_text().strip()
+            if "x86_pkg_temp" in tname or "acpitz" in tname:
+                val = int(Path(tz, "temp").read_text().strip()) // 1000
+                temp = f"{val}°C"
+                if "x86_pkg_temp" in tname:
+                    break
+        except Exception:
+            pass
+    parts = [f"Kernel {kern}"]
+    if prof:
+        parts.append(f"Profile {prof}")
+    if temp:
+        parts.append(f"CPU {temp}")
+    return "  •  ".join(parts)
+
+
+def is_capslock():
+    for led in glob.glob("/sys/class/leds/*capslock/brightness"):
+        try:
+            if Path(led).read_text().strip() == "1":
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def render_banner_line(text, now, row_idx, pal):
+    n = max(1, len(text))
+    intro_p = min(1.0, max(0.0, (now - row_idx * 0.04) / 0.45))
+    out = []
+    for i, ch in enumerate(text):
+        if ch == " ":
+            out.append(" ")
+            continue
+        pos = i / n
+        if pos > intro_p + 0.12:
+            out.append(" ")
+            continue
+        if pos > intro_p:
+            glyph = GLYPHS[(i + int(now * 28)) % len(GLYPHS)]
+            c = lerp_rgb(pal["bg"], pal["primary"], 0.65)
+            out.append(f"{rgb_fg(*c)}{glyph}")
+            continue
+        phase = 0.5 + 0.5 * math.sin(pos * 4.2 - now * 2.5 + row_idx * 0.35)
+        c = lerp_rgb(pal["primary"], pal["tertiary"], phase)
+        out.append(f"{rgb_fg(*c)}{ch}")
+    out.append(f"{CSI}0m")
+    return "".join(out)
+
+
+def render_takeover_frame(cols, rows, outro_p, now, pal, takeover_line, session_name):
+    buf = [f"{CSI}H{CSI}2J"]
+    # Phase 0.0..0.15: materialize; 0.15..0.72: hold & read; 0.72..1.0: slow morph & fade to void
+    if outro_p < 0.15:
+        vis_p = outro_p / 0.15
+        dissolve_p = 0.0
+    elif outro_p < 0.72:
+        vis_p = 1.0
+        dissolve_p = 0.0
+    else:
+        vis_p = 1.0
+        dissolve_p = (outro_p - 0.72) / 0.28
+
+    ah = len(TAKEOVER_AVATAR)
+    aw = len(TAKEOVER_AVATAR[0])
+    start_y = max(2, (rows - ah - 5) // 2)
+    start_x = max(1, (cols - aw) // 2 + 1)
+
+    for r_idx, line in enumerate(TAKEOVER_AVATAR):
+        if r_idx / ah > vis_p:
+            continue
+        row_out = []
+        for c_idx, ch in enumerate(line):
+            if ch == " ":
+                row_out.append(" ")
+                continue
+            # Distance from center for inward morphing
+            dx = abs(c_idx - aw / 2) / (aw / 2)
+            dy = abs(r_idx - ah / 2) / (ah / 2)
+            dist = (dx * 0.65 + dy * 0.35)
+            if dissolve_p > 0:
+                local_d = max(0.0, (dissolve_p * 1.45) - (1.0 - dist) * 0.55)
+                if local_d >= 1.0:
+                    row_out.append(" ")
+                    continue
+                if local_d > 0.15:
+                    m_idx = min(len(MORPH_CHARS) - 1, int(local_d * len(MORPH_CHARS)))
+                    mch = MORPH_CHARS[m_idx]
+                    col = lerp_rgb(pal["primary"], pal["bg"], local_d)
+                    row_out.append(f"{rgb_fg(*col)}{mch}")
+                    continue
+            # Eyes glow crimson-gold, hood uses primary->border gradient
+            is_eye = r_idx in (3, 4, 5) and (9 <= c_idx <= 20 or 26 <= c_idx <= 37)
+            base_c = pal["error"] if is_eye else lerp_rgb(pal["primary"], pal["border"], dist * 0.65)
+            if outro_p < 0.20:
+                base_c = lerp_rgb(pal["bg"], base_c, vis_p)
+            row_out.append(f"{rgb_fg(*base_c)}{ch}")
+        buf.append(f"{CSI}{start_y + r_idx};{start_x}H{''.join(row_out)}{CSI}0m")
+
+    # Parting sarcastic line (typewriter reveal then fade)
+    msg_vis = int(len(takeover_line) * min(1.0, outro_p / 0.22))
+    shown = takeover_line[:msg_vis]
+    mx = max(1, (cols - len(takeover_line)) // 2 + 1)
+    mc = lerp_rgb(pal["text"], pal["bg"], dissolve_p)
+    buf.append(f"{CSI}{start_y + ah + 2};{mx}H{CSI}1m{rgb_fg(*mc)}{shown}{CSI}0m")
+
+    sub = f"Entering {session_name}..."
+    sx = max(1, (cols - len(sub)) // 2 + 1)
+    sc = lerp_rgb(pal["subtext"], pal["bg"], dissolve_p)
+    buf.append(f"{CSI}{start_y + ah + 4};{sx}H{rgb_fg(*sc)}{sub}{CSI}0m")
+
+    return "".join(buf)
+
+
+def greetd_rpc(sock, payload):
+    raw = json.dumps(payload).encode("utf-8")
+    sock.sendall(struct.pack("=I", len(raw)) + raw)
+    hdr = b""
+    while len(hdr) < 4:
+        chunk = sock.recv(4 - len(hdr))
+        if not chunk:
+            raise EOFError("greetd socket closed")
+        hdr += chunk
+    (length,) = struct.unpack("=I", hdr)
+    body = b""
+    while len(body) < length:
+        chunk = sock.recv(length - len(body))
+        if not chunk:
+            raise EOFError("greetd socket closed")
+        body += chunk
+    return json.loads(body.decode("utf-8"))
+
+
+def read_key(fd):
+    b = os.read(fd, 1)
+    if not b:
+        return None
+    if b == b"\x1b":
+        r, _, _ = select.select([fd], [], [], 0.02)
+        if not r:
+            return "ESC"
+        seq = os.read(fd, 8)
+        if seq in (b"[13~", b"[24~"):
+            return "F3" if seq == b"[13~" else "F12"
+        if seq == b"OR":
+            return "F3"
+        if seq == b"[Z":
+            return "SHIFT_TAB"
+        if seq == b"[A":
+            return "UP"
+        if seq == b"[B":
+            return "DOWN"
+        return "ESC_SEQ"
+    if b in (b"\r", b"\n"):
+        return "ENTER"
+    if b in (b"\x7f", b"\x08"):
+        return "BACKSPACE"
+    if b == b"\t":
+        return "TAB"
+    if b == b"\x03":
+        return "CTRL_C"
+    if b == b"\x12":
+        return "CTRL_R"
+    if b == b"\x10":
+        return "CTRL_P"
+    try:
+        ch = b.decode("utf-8")
+        if ch.isprintable():
+            return ch
+    except Exception:
+        pass
+    return None
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mock", action="store_true", help="Preview UI locally without greetd")
+    args = parser.parse_args()
+
+    pal = load_palette()
+    sessions = load_sessions()
+    users = load_users()
+    state = load_state()
+
+    user_idx = users.index(state["user"]) if state.get("user") in users else 0
+    sess_idx = next((i for i, s in enumerate(sessions) if s[0] == state.get("session")), 0)
+
+    password = ""
+    status_msg = ""
+    status_is_err = False
+    focus = "password"
+    power_menu = False
+    sock = None
+
+    if not args.mock:
+        sock_path = os.environ.get("GREETD_SOCK")
+        if not sock_path:
+            print("GREETD_SOCK not set. Run with --mock to preview.", file=sys.stderr)
+            sys.exit(1)
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.connect(sock_path)
+
+    rng = random.Random(42)
+    particles = [
+        (rng.random(), rng.random(), 0.015 + rng.random() * 0.02, rng.choice(["·", "•", "✦"]), rng.random() * 6.28)
+        for _ in range(22)
+    ]
+
+    fd = sys.stdin.fileno()
+    old_term = termios.tcgetattr(fd)
+    t0 = time.monotonic()
+    last_key_time = -10.0
+    last_input_time = 0.0
+    shake_start = -10.0
+    last_poll = -10.0
+    bat = ""
+    telem = ""
+    caps = False
+    was_caps = False
+    outro_start = None
+    outro_session = ""
+    outro_quip = ""
+    wrong_attempts = 0
+
+    mood = "idle"
+    quip_text = random.choice(QUIPS["idle"]).format(user=users[user_idx])
+    quip_set_time = 0.0
+
+    def set_mood(new_mood, custom_key=None):
+        nonlocal mood, quip_text, quip_set_time
+        mood = new_mood
+        pool_key = custom_key or new_mood
+        pool = QUIPS.get(pool_key, QUIPS["idle"])
+        quip_text = random.choice(pool).format(user=users[user_idx], n=wrong_attempts)
+        quip_set_time = time.monotonic() - t0
+
+    try:
+        tty.setraw(fd)
+        sys.stdout.write(f"{CSI}?1049h{CSI}?25l")
+        sys.stdout.flush()
+
+        while True:
+            cols, rows = shutil.get_terminal_size((100, 30))
+            now = time.monotonic() - t0
+            clock = time.strftime("%H:%M:%S  •  %a %d %b")
+
+            if outro_start is not None:
+                outro_p = min(1.0, (now - outro_start) / 3.6)
+                sys.stdout.write(
+                    render_takeover_frame(cols, rows, outro_p, now, pal, outro_quip, outro_session)
+                )
+                sys.stdout.flush()
+                if outro_p >= 1.0:
+                    break
+                time.sleep(0.025)
+                continue
+
+            if now - last_poll >= 2.0:
+                bat = get_battery()
+                telem = get_telemetry()
+                last_poll = now
+            caps = is_capslock()
+            if caps and not was_caps:
+                set_mood("caps")
+            elif not caps and was_caps and mood == "caps":
+                set_mood("idle")
+            was_caps = caps
+
+            if not caps and mood not in ("suspicious", "roast", "sleepy"):
+                if now - last_input_time > 15.0:
+                    set_mood("sleepy")
+
+            buf = [f"{CSI}H{CSI}2J"]
+
+            banner_w = len(BANNER[0])
+            target_box_w = 64
+            show_avatar = rows >= 28
+            total_h = len(BANNER) + (21 if show_avatar else 12)
+            start_y = max(2, (rows - total_h) // 2)
+            banner_x = max(1, (cols - banner_w) // 2 + 1)
+
+            for px_f, py_f, spd, pch, pphase in particles:
+                py = int(((py_f - now * spd) % 1.0) * (rows - 3)) + 1
+                px = int(px_f * (cols - 2)) + 1
+                if start_y - 1 <= py <= start_y + total_h and banner_x - 4 <= px <= banner_x + banner_w + 4:
+                    continue
+                twinkle = 0.25 + 0.45 * (0.5 + 0.5 * math.sin(now * 1.8 + pphase))
+                pc = lerp_rgb(pal["bg"], pal["subtext"], twinkle)
+                buf.append(f"{CSI}{py};{px}H{rgb_fg(*pc)}{pch}{CSI}0m")
+
+            for idx, line in enumerate(BANNER):
+                buf.append(f"{CSI}{start_y + idx};{banner_x}H{render_banner_line(line, now, idx, pal)}")
+
+            sub = "E D I T H   •   N I R I   W A Y L A N D   •   I N T E L   X E"
+            sub_intro = min(1.0, max(0.0, (now - 0.15) / 0.35))
+            sub_vis = int(len(sub) * sub_intro)
+            sub_x = max(1, (cols - len(sub)) // 2 + 1)
+            sub_c = lerp_rgb(pal["secondary"], pal["primary"], 0.5 + 0.5 * math.sin(now * 2.0))
+            buf.append(
+                f"{CSI}{start_y + len(BANNER) + 1};{sub_x}H{CSI}1m{rgb_fg(*sub_c)}{sub[:sub_vis]}{CSI}0m"
+            )
+
+            cur_y = start_y + len(BANNER) + 3
+
+            if show_avatar:
+                expr = mood
+                if mood == "idle" and (now % 4.4) > 4.22:
+                    expr = "blink"
+                art = AVATARS.get(expr, AVATARS["idle"])
+
+                if mood in ("suspicious", "roast", "caps"):
+                    av_rgb = pal["error"]
+                elif mood == "sleepy":
+                    av_rgb = pal["subtext"]
+                else:
+                    av_rgb = pal["primary"]
+
+                quip_vis = int(len(quip_text) * min(1.0, max(0.0, (now - quip_set_time) / 0.35)))
+                wrapped = textwrap.wrap(quip_text[:quip_vis], width=40)[:3]
+                while len(wrapped) < 3:
+                    wrapped.append("")
+
+                bubble_w = 44
+                combo_w = len(art[0]) + 2 + bubble_w
+                combo_x = max(1, (cols - combo_w) // 2 + 1)
+                bx_bub = combo_x + len(art[0]) + 2
+
+                bub_border = rgb_fg(*pal["border"])
+                bub_text = rgb_fg(*pal["text"])
+                av_c = rgb_fg(*av_rgb)
+
+                for i in range(8):
+                    buf.append(f"{CSI}{cur_y + i};{combo_x}H{av_c}{art[i]}{CSI}0m")
+
+                bub_y = cur_y + 1
+                buf.append(f"{CSI}{bub_y};{bx_bub}H{bub_border}╭{'─' * (bubble_w - 2)}╮{CSI}0m")
+                for i in range(3):
+                    connector = "◀" if i == 1 else " "
+                    ln = wrapped[i]
+                    pad = " " * max(0, (bubble_w - 4) - len(ln))
+                    buf.append(
+                        f"{CSI}{bub_y + 1 + i};{bx_bub - 1}H{bub_border}{connector}│ {bub_text}{ln}{pad} {bub_border}│{CSI}0m"
+                    )
+                buf.append(f"{CSI}{bub_y + 4};{bx_bub}H{bub_border}╰{'─' * (bubble_w - 2)}╯{CSI}0m")
+                cur_y += 9
+
+            by = cur_y
+            expand_p = min(1.0, max(0.0, (now - 0.08) / 0.26))
+            box_w = max(8, int(target_box_w * expand_p))
+            if box_w % 2 != 0:
+                box_w += 1
+
+            shake_dx = 0
+            shake_elapsed = now - shake_start
+            if 0.0 <= shake_elapsed < 0.28:
+                shake_dx = int(round(2.5 * math.sin(shake_elapsed * 45.0) * (1.0 - shake_elapsed / 0.28)))
+
+            box_x = max(1, (cols - box_w) // 2 + 1 + shake_dx)
+            inner = box_w - 2
+
+            glow = max(0.0, 1.0 - (now - last_key_time) / 0.35)
+            err_flash = max(0.0, 1.0 - shake_elapsed / 0.35) if shake_elapsed >= 0 else 0.0
+            border_rgb = lerp_rgb(pal["border"], pal["primary"], glow)
+            if err_flash > 0:
+                border_rgb = lerp_rgb(border_rgb, pal["error"], err_flash)
+
+            border_c = rgb_fg(*border_rgb)
+            hi_c = f"{CSI}1m{rgb_fg(*pal['primary'])}"
+            lbl_c = rgb_fg(*pal["subtext"])
+
+            buf.append(f"{CSI}{by};{box_x}H{border_c}╭{'─' * inner}╮{CSI}0m")
+            buf.append(f"{CSI}{by + 1};{box_x}H{border_c}│{' ' * inner}│{CSI}0m")
+
+            def row_line(y, label, value, active):
+                c = hi_c if active else lbl_c
+                marker = "› " if active else "  "
+                content = f"{marker}{label:<11} {value}"
+                avail = max(0, inner - 2)
+                trimmed = content[:avail]
+                pad = " " * max(0, avail - len(trimmed))
+                buf.append(f"{CSI}{y};{box_x}H{border_c}│ {c}{trimmed}{pad}{CSI}0m {border_c}│{CSI}0m")
+
+            cur_user = users[user_idx]
+            cur_sess = sessions[sess_idx][0]
+            masked = ("•" * len(password)) + (
+                "_" if focus == "password" and int(now * 2) % 2 == 0 else ""
+            )
+
+            row_line(by + 2, "USER", f"{cur_user}" if len(users) == 1 else f"‹ {cur_user} ›", focus == "user")
+            row_line(by + 3, "SESSION", f"‹ {cur_sess} ›", focus == "session")
+            row_line(by + 4, "PASSWORD", masked, focus == "password")
+            buf.append(f"{CSI}{by + 5};{box_x}H{border_c}│{' ' * inner}│{CSI}0m")
+            buf.append(f"{CSI}{by + 6};{box_x}H{border_c}╰{'─' * inner}╯{CSI}0m")
+
+            tx = max(1, (cols - len(telem)) // 2 + 1)
+            buf.append(f"{CSI}{by + 8};{tx}H{rgb_fg(*pal['subtext'])}{telem}{CSI}0m")
+
+            if caps:
+                cm = "CAPS LOCK IS ON"
+                cx = max(1, (cols - len(cm)) // 2 + 1)
+                buf.append(f"{CSI}{by + 9};{cx}H{CSI}1m{rgb_fg(*pal['error'])}{cm}{CSI}0m")
+            elif status_msg:
+                sc = pal["error"] if status_is_err else pal["success"]
+                sx = max(1, (cols - len(status_msg)) // 2 + 1)
+                buf.append(f"{CSI}{by + 9};{sx}H{CSI}1m{rgb_fg(*sc)}{status_msg}{CSI}0m")
+
+            bottom_status = f"{bat}   •   {clock}" if bat else clock
+            bsx = max(1, (cols - len(bottom_status)) // 2 + 1)
+            buf.append(f"{CSI}{rows - 3};{bsx}H{rgb_fg(*pal['secondary'])}{bottom_status}{CSI}0m")
+
+            if power_menu:
+                pm = "[R] Reboot   [P] Poweroff   [Esc] Cancel"
+                px = max(1, (cols - len(pm)) // 2 + 1)
+                buf.append(f"{CSI}{rows - 1};{px}H{CSI}1m{rgb_fg(*pal['primary'])}{pm}{CSI}0m")
+            else:
+                hint = "Tab: Switch Field   •   Ctrl+R: Reboot   •   Ctrl+P: Poweroff"
+                if args.mock:
+                    hint += "   •   Ctrl+C: Exit Mock"
+                hx = max(1, (cols - len(hint)) // 2 + 1)
+                buf.append(f"{CSI}{rows - 1};{hx}H{rgb_fg(*pal['subtext'])}{hint}{CSI}0m")
+
+            sys.stdout.write("".join(buf))
+            sys.stdout.flush()
+
+            r, _, _ = select.select([fd], [], [], 0.04)
+            if not r:
+                continue
+            key = read_key(fd)
+            if key is None:
+                continue
+            last_key_time = time.monotonic() - t0
+            last_input_time = last_key_time
+
+            if args.mock and key == "CTRL_C":
+                break
+
+            if power_menu:
+                if key in ("r", "R", "CTRL_R"):
+                    if args.mock:
+                        status_msg = "[mock] Would reboot system"
+                        status_is_err = False
+                        power_menu = False
+                    else:
+                        subprocess.run(["systemctl", "reboot"], check=False)
+                elif key in ("p", "P", "CTRL_P"):
+                    if args.mock:
+                        status_msg = "[mock] Would poweroff system"
+                        status_is_err = False
+                        power_menu = False
+                    else:
+                        subprocess.run(["systemctl", "poweroff"], check=False)
+                elif key == "ESC":
+                    power_menu = False
+                continue
+
+            if key in ("CTRL_R", "CTRL_P"):
+                power_menu = True
+                continue
+            if key == "F12":
+                power_menu = not power_menu
+                continue
+            if key == "F3":
+                sess_idx = (sess_idx + 1) % len(sessions)
+                sn = sessions[sess_idx][0].lower()
+                sk = "session_nilastia" if "nilastia" in sn else ("session_niri" if "niri" in sn else ("session_hyprland" if "hyprland" in sn else ("session_plasma" if "plasma" in sn else "session_other")))
+                set_mood("idle", sk)
+                continue
+
+            if key in ("TAB", "DOWN"):
+                order = ["password", "session", "user"]
+                focus = order[(order.index(focus) + 1) % len(order)]
+                continue
+            if key in ("SHIFT_TAB", "UP"):
+                order = ["password", "session", "user"]
+                focus = order[(order.index(focus) - 1) % len(order)]
+                continue
+
+            if focus == "session":
+                if key in (" ", "ENTER", "ESC_SEQ"):
+                    sess_idx = (sess_idx + 1) % len(sessions)
+                    sn = sessions[sess_idx][0].lower()
+                    sk = "session_nilastia" if "nilastia" in sn else ("session_niri" if "niri" in sn else ("session_hyprland" if "hyprland" in sn else ("session_plasma" if "plasma" in sn else "session_other")))
+                    set_mood("idle", sk)
+                continue
+            if focus == "user":
+                if key in (" ", "ENTER", "ESC_SEQ"):
+                    user_idx = (user_idx + 1) % len(users)
+                continue
+
+            if key == "BACKSPACE":
+                password = password[:-1]
+                if not password:
+                    set_mood("idle")
+            elif key == "ENTER":
+                if args.mock:
+                    if password == "wrong":
+                        wrong_attempts += 1
+                        status_msg = "Authentication failed (mock)"
+                        status_is_err = True
+                        shake_start = time.monotonic() - t0
+                        set_mood("suspicious" if wrong_attempts == 1 else "roast", "wrong_1" if wrong_attempts == 1 else "wrong_multi")
+                        password = ""
+                    elif password:
+                        outro_start = time.monotonic() - t0
+                        outro_session = cur_sess
+                        outro_quip = random.choice(QUIPS["success"]).format(user=cur_user)
+                    else:
+                        wrong_attempts += 1
+                        status_msg = "Enter any password to test ('wrong' triggers roast)"
+                        status_is_err = True
+                        shake_start = time.monotonic() - t0
+                        set_mood("suspicious" if wrong_attempts == 1 else "roast", "wrong_1" if wrong_attempts == 1 else "wrong_multi")
+                    continue
+
+                try:
+                    resp = greetd_rpc(sock, {"type": "create_session", "username": cur_user})
+                    while resp.get("type") == "auth_message":
+                        mtype = resp.get("auth_message_type")
+                        if mtype in ("secret", "visible"):
+                            resp = greetd_rpc(
+                                sock,
+                                {"type": "post_auth_message_response", "response": password},
+                            )
+                        else:
+                            resp = greetd_rpc(
+                                sock,
+                                {"type": "post_auth_message_response", "response": None},
+                            )
+                    if resp.get("type") == "success":
+                        cmd = shlex.split(sessions[sess_idx][1])
+                        start_resp = greetd_rpc(
+                            sock,
+                            {"type": "start_session", "cmd": cmd, "env": []},
+                        )
+                        if start_resp.get("type") == "success":
+                            save_state(cur_user, cur_sess)
+                            outro_start = time.monotonic() - t0
+                            outro_session = cur_sess
+                            outro_quip = random.choice(QUIPS["success"]).format(user=cur_user)
+                            continue
+                        status_msg = start_resp.get("description", "Failed to start session")
+                        status_is_err = True
+                        shake_start = time.monotonic() - t0
+                        greetd_rpc(sock, {"type": "cancel_session"})
+                    else:
+                        wrong_attempts += 1
+                        status_msg = resp.get("description", "Authentication failed")
+                        status_is_err = True
+                        shake_start = time.monotonic() - t0
+                        set_mood("suspicious" if wrong_attempts == 1 else "roast", "wrong_1" if wrong_attempts == 1 else "wrong_multi")
+                        try:
+                            greetd_rpc(sock, {"type": "cancel_session"})
+                        except Exception:
+                            pass
+                except Exception as exc:
+                    status_msg = f"Error: {exc}"
+                    status_is_err = True
+                    shake_start = time.monotonic() - t0
+                password = ""
+            elif len(key) == 1:
+                if mood != "typing" and not caps:
+                    set_mood("typing")
+                password += key
+                status_msg = ""
+
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old_term)
+        sys.stdout.write(f"{CSI}?25h{CSI}?1049l")
+        sys.stdout.flush()
+        if sock is not None:
+            sock.close()
+
+
+if __name__ == "__main__":
+    main()

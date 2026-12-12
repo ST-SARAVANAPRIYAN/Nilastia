@@ -50,6 +50,10 @@ class Command:
             info_lines.append(
                 f"Active power daemon detected ({profile.power_daemon}) — power daemon install will be skipped."
             )
+        if profile.display_manager and profile.display_manager != "greetd":
+            info_lines.append(
+                f"Existing display manager detected ({profile.display_manager}) — greetd setup defaulted off."
+            )
         if profile.pkg_manager is None:
             info_lines.append(
                 "Unsupported package manager: running in binary-check + local build mode."
@@ -71,7 +75,7 @@ class Command:
         steps = self._build_steps(root, profile, selected_ids, noconfirm=noconfirm)
 
         # Acquire sudo credentials before entering the fullscreen TUI
-        if profile.pkg_manager in ("pacman", "dnf") and any(s.id == "packages" for s in steps):
+        if profile.pkg_manager in ("pacman", "dnf") or "step:greeter" in selected_ids:
             if subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode != 0:
                 subprocess.run(["sudo", "-v"], check=False)
 
@@ -91,6 +95,8 @@ class Command:
             for group in PACKAGE_GROUPS:
                 enabled = group.default_enabled
                 if group.id == "power_daemon" and profile.power_daemon:
+                    enabled = False
+                if group.id == "greeter" and profile.display_manager and profile.display_manager != "greetd":
                     enabled = False
                 if group.id == "wifi_hotspot" and profile.is_vm:
                     enabled = False
@@ -132,6 +138,13 @@ class Command:
                     label="Register Systemd User Service & Session",
                     description="Install niri-nilastia-shell.service, GPU/scheduler priorities & portal",
                     enabled=profile.has_systemd,
+                    locked=False,
+                ),
+                ChecklistItem(
+                    id="step:greeter",
+                    label="Configure Nilastia Greeter (greetd)",
+                    description="Install nilastia-greeter & enable greetd.service for graphical login",
+                    enabled=profile.has_systemd and (profile.display_manager in (None, "greetd")),
                     locked=False,
                 ),
             ]
@@ -200,6 +213,15 @@ class Command:
                     id="systemd",
                     label="Configure systemd service & session priorities",
                     fn=lambda cb: self._step_systemd(root, profile, cb),
+                )
+            )
+
+        if "step:greeter" in selected_ids:
+            steps.append(
+                ExecutionStep(
+                    id="greeter",
+                    label="Install & enable Nilastia Greeter (greetd)",
+                    fn=lambda cb: self._step_greeter(root, profile, cb),
                 )
             )
 
@@ -320,6 +342,21 @@ class Command:
         qs_link.symlink_to(qs_target)
         log_cb(f"Linked {qs_link} -> {qs_target}")
 
+        # Install bundled fonts (GoogleSansFlex, NotoSansCJKjp, etc.)
+        assets_dir = root / "assets"
+        if assets_dir.is_dir():
+            fonts_dest = Path.home() / ".local" / "share" / "fonts" / "nilastia"
+            fonts_dest.mkdir(parents=True, exist_ok=True)
+            copied = 0
+            for ext in ("*.ttf", "*.otf"):
+                for font_file in assets_dir.rglob(ext):
+                    shutil.copy2(font_file, fonts_dest / font_file.name)
+                    copied += 1
+            if copied:
+                log_cb(f"Installed {copied} bundled font(s) -> {fonts_dest}")
+                if shutil.which("fc-cache"):
+                    subprocess.run(["fc-cache", "-f", str(fonts_dest)], capture_output=True)
+
     def _step_deploy_niri(self, root: Path, log_cb: Callable[[str], None]) -> None:
         repo_niri = root / "niri"
         if not repo_niri.is_dir():
@@ -391,6 +428,36 @@ class Command:
         else:
             log_cb("Note: systemd user bus not active in current shell; enable service after login.")
 
+        if shutil.which("NetworkManager"):
+            nm_res = subprocess.run(["systemctl", "is-enabled", "--quiet", "NetworkManager"], capture_output=True)
+            if nm_res.returncode != 0:
+                stream_command(["sudo", "systemctl", "enable", "NetworkManager"], log_cb, check=False)
+
+    def _step_greeter(self, root: Path, profile: SystemProfile, log_cb: Callable[[str], None]) -> None:
+        if not profile.has_systemd:
+            log_cb("Systemd not active; skipping greetd setup.")
+            return
+        greeter_src = root / "extras" / "greeter"
+        if not greeter_src.is_dir():
+            log_cb("extras/greeter not found; skipping.")
+            return
+
+        stream_command(["sudo", "mkdir", "-p", "/etc/greetd", "/var/lib/greetd/.cache"], log_cb)
+        stream_command(
+            ["sudo", "install", "-m", "755", str(greeter_src / "nilastia-greeter"), "/usr/local/bin/nilastia-greeter"],
+            log_cb,
+        )
+        for cfg_name in ("foot.ini", "nilastia-scheme.json", "config.toml"):
+            src = greeter_src / cfg_name
+            if src.is_file():
+                stream_command(
+                    ["sudo", "install", "-m", "644", str(src), f"/etc/greetd/{cfg_name}"],
+                    log_cb,
+                )
+        stream_command(["sudo", "chown", "-R", "greeter:greeter", "/var/lib/greetd"], log_cb, check=False)
+        stream_command(["sudo", "systemctl", "enable", "greetd.service"], log_cb)
+        log_cb("Enabled greetd.service with Nilastia Greeter.")
+
     def _save_state(self, root: Path, profile: SystemProfile, selected_ids: set[str]) -> None:
         try:
             rev = subprocess.check_output(
@@ -415,6 +482,7 @@ class Command:
         else:
             info("All done! Nilastia has been installed successfully.")
         info("Next steps:")
+        info("  - Reboot (or run 'niri-session' from TTY) to boot into Niri + Nilastia Shell.")
         info("  - Edit compositor bindings in: ~/.config/niri/config.kdl")
         info("  - Run 'nilastia doctor' to verify system health & GPU/scheduler priorities.")
         info("  - Run 'nilastia update' (or './setup update') anytime to pull & rebuild.")
