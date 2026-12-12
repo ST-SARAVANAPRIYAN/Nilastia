@@ -70,6 +70,11 @@ class Command:
         selected_ids = {it.id for it in items if it.enabled}
         steps = self._build_steps(root, profile, selected_ids, noconfirm=noconfirm)
 
+        # Acquire sudo credentials before entering the fullscreen TUI
+        if profile.pkg_manager in ("pacman", "dnf") and any(s.id == "packages" for s in steps):
+            if subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode != 0:
+                subprocess.run(["sudo", "-v"], check=False)
+
         errors = run_steps_with_tui(
             title="Installer",
             steps=steps,
@@ -223,27 +228,32 @@ class Command:
 
         if profile.family == "arch":
             if native:
-                cmd = ["sudo", "pacman", "-S", "--needed"]
-                if noconfirm:
-                    cmd.append("--noconfirm")
+                cmd = ["sudo", "pacman", "-S", "--needed", "--noconfirm"]
                 cmd.extend(native)
                 stream_command(cmd, log_cb)
 
             if aur:
-                if profile.aur_helper:
-                    cmd = [profile.aur_helper, "-S", "--needed"]
-                    if noconfirm:
-                        cmd.append("--noconfirm")
-                    cmd.extend(aur)
-                    rc = stream_command(cmd, log_cb, check=False)
-                    if rc != 0:
-                        log_cb(f"Warning: some AUR packages failed via {profile.aur_helper}: {' '.join(aur)}")
-                else:
-                    log_cb(f"No AUR helper (paru/yay) found; install manually if needed: {' '.join(aur)}")
+                if not profile.aur_helper:
+                    log_cb("No AUR helper found; bootstrapping yay-bin for AUR dependencies...")
+                    yay_tmp = Path("/tmp/nilastia-yay-bin")
+                    if yay_tmp.exists():
+                        shutil.rmtree(yay_tmp)
+                    stream_command(
+                        ["git", "clone", "--depth", "1", "https://aur.archlinux.org/yay-bin.git", str(yay_tmp)],
+                        log_cb,
+                    )
+                    stream_command(["makepkg", "-si", "--noconfirm"], log_cb, cwd=str(yay_tmp))
+                    shutil.rmtree(yay_tmp, ignore_errors=True)
+                    profile.aur_helper = "yay"
+
+                cmd = [profile.aur_helper, "-S", "--needed", "--noconfirm"]
+                cmd.extend(aur)
+                rc = stream_command(cmd, log_cb, check=False)
+                if rc != 0:
+                    log_cb(f"Warning: some AUR packages failed via {profile.aur_helper}: {' '.join(aur)}")
 
         elif profile.family == "fedora" and native:
-            cmd = ["sudo", "dnf", "install", "-y" if noconfirm else ""]
-            cmd = [c for c in cmd if c] + native
+            cmd = ["sudo", "dnf", "install", "-y"] + native
             stream_command(cmd, log_cb)
 
     def _step_check_binaries(self, log_cb: Callable[[str], None]) -> None:
@@ -258,6 +268,14 @@ class Command:
         build_dir = root / "build"
         install_prefix = build_dir / "install"
         jobs = str(os.cpu_count() or 4)
+        try:
+            git_rev = subprocess.check_output(
+                ["git", "-C", str(root), "rev-parse", "HEAD"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+        except Exception:
+            git_rev = "local"
 
         stream_command(
             [
@@ -266,6 +284,7 @@ class Command:
                 str(build_dir),
                 f"-DCMAKE_INSTALL_PREFIX={install_prefix}",
                 "-DVERSION=0.1.0",
+                f"-DGIT_REVISION={git_rev}",
             ],
             log_cb,
             cwd=str(root),

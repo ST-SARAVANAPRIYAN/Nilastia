@@ -251,6 +251,7 @@ DesktopNames=niri
             temp_path = Path("/tmp/niri.desktop")
             temp_path.write_text(session_content)
             
+            subprocess.run(["sudo", "mkdir", "-p", "/usr/share/wayland-sessions"], check=True)
             subprocess.run(["sudo", "mv", str(temp_path), "/usr/share/wayland-sessions/niri.desktop"], check=True)
             info("  Niri session registered successfully!")
         except Exception as e:

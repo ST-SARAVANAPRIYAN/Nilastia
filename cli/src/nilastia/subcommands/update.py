@@ -132,6 +132,10 @@ class Command:
                 )
             )
 
+        if "upd:sys_pkgs" in selected and profile.pkg_manager in ("pacman", "dnf"):
+            if subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode != 0:
+                subprocess.run(["sudo", "-v"], check=False)
+
         errors = run_steps_with_tui(
             title="Updater",
             steps=steps,
@@ -183,22 +187,26 @@ class Command:
     ) -> None:
         if profile.family == "arch":
             if profile.aur_helper:
-                cmd = [profile.aur_helper, "-Syu"]
+                cmd = [profile.aur_helper, "-Syu", "--noconfirm"]
             else:
-                cmd = ["sudo", "pacman", "-Syu"]
-            if noconfirm:
-                cmd.append("--noconfirm")
+                cmd = ["sudo", "pacman", "-Syu", "--noconfirm"]
             stream_command(cmd, log_cb)
         elif profile.family == "fedora":
-            cmd = ["sudo", "dnf", "upgrade"]
-            if noconfirm:
-                cmd.append("-y")
+            cmd = ["sudo", "dnf", "upgrade", "-y"]
             stream_command(cmd, log_cb)
 
     def _step_rebuild(self, root: Path, log_cb: Callable[[str], None]) -> None:
         build_dir = root / "build"
         install_prefix = build_dir / "install"
         jobs = str(os.cpu_count() or 4)
+        try:
+            git_rev = subprocess.check_output(
+                ["git", "-C", str(root), "rev-parse", "HEAD"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+        except Exception:
+            git_rev = "local"
         stream_command(
             [
                 "cmake",
@@ -206,6 +214,7 @@ class Command:
                 str(build_dir),
                 f"-DCMAKE_INSTALL_PREFIX={install_prefix}",
                 "-DVERSION=0.1.0",
+                f"-DGIT_REVISION={git_rev}",
             ],
             log_cb,
             cwd=str(root),
