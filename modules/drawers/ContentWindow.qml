@@ -37,10 +37,10 @@ StyledWindow {
 
     property real fsTransitionProg: hasFullscreen ? 1 : 0
     readonly property real sdfBorderOffset: 1.5 + 2 * fsTransitionProg // SDFs joins are not exact, so offset by 2px to ensure nothing shows
-    readonly property real borderThickness: contentItem.Config.border.thickness * (1 - fsTransitionProg)
-    readonly property real borderRounding: contentItem.Config.border.rounding * (1 - fsTransitionProg)
+    readonly property real borderThickness: (contentItem.Config.border.enabled ? contentItem.Config.border.thickness : 0) * (1 - fsTransitionProg)
+    readonly property real borderRounding: (contentItem.Config.border.enabled ? contentItem.Config.border.rounding : 0) * (1 - fsTransitionProg)
     readonly property real shadowOpacity: 0.7 * (1 - fsTransitionProg)
-    readonly property real borderLayoutThickness: hasFullscreen ? 0 : contentItem.Config.border.thickness
+    readonly property real borderLayoutThickness: hasFullscreen ? 0 : (contentItem.Config.border.enabled ? contentItem.Config.border.thickness : 0)
 
     property color surfaceColour: Colours.tPalette.m3surface
 
@@ -204,7 +204,6 @@ StyledWindow {
                 }
                 return bg.opacity !== undefined ? bg.opacity : 1.0;
             }
-            Behavior on opacity { Anim {} }
 
             x: bg ? bg.x - pad : 0
             y: bg ? bg.y - pad : 0
@@ -227,7 +226,7 @@ StyledWindow {
             readonly property real pad: Math.max(Compositor.shadow_softness, 32) + 8.0
             readonly property real barW: bar.implicitWidth
 
-            visible: barW > Config.border.thickness && opacity > 0.01
+            visible: barW > root.borderThickness && opacity > 0.01
             x: -pad
             y: -pad
             width: Math.max(1, barW + pad * 2)
@@ -246,27 +245,27 @@ StyledWindow {
 
         PanelShadow {
             bg: dashBg
-            active: (root.screenState.dashboard || panels.dashboard.visible) && panels.dashboard.offsetScale < 0.05
+            active: root.screenState.dashboard || panels.dashboard.visible
         }
         PanelShadow {
             bg: launcherBg
-            active: (root.screenState.launcher || panels.launcher.visible) && panels.launcher.offsetScale < 0.05
+            active: root.screenState.launcher || panels.launcher.visible
         }
         PanelShadow {
             bg: clipboardBg
-            active: (root.screenState.clipboard || panels.clipboard.visible) && panels.clipboard.offsetScale < 0.05
+            active: root.screenState.clipboard || panels.clipboard.visible
         }
         PanelShadow {
             bg: sessionBg
-            active: (root.screenState.session || panels.session.visible) && panels.session.offsetScale < 0.05
+            active: root.screenState.session || panels.session.visible
         }
         PanelShadow {
             bg: sidebarBg
-            active: (root.screenState.sidebar || panels.sidebar.visible) && panels.sidebar.offsetScale < 0.05
+            active: root.screenState.sidebar || panels.sidebar.visible
         }
         PanelShadow {
             bg: osdBg
-            active: (root.screenState.osd || panels.osd.visible) && panels.osd.offsetScale < 0.05
+            active: root.screenState.osd || panels.osd.visible
         }
         PanelShadow {
             bg: notifsBg
@@ -274,7 +273,7 @@ StyledWindow {
         }
         PanelShadow {
             bg: utilsBg
-            active: (root.screenState.utilities || root.screenState.sidebar || panels.utilities.visible) && panels.utilities.offsetScale < 0.05
+            active: root.screenState.utilities || root.screenState.sidebar || panels.utilities.visible
         }
         PanelShadow {
             bg: popoutBg
@@ -299,6 +298,7 @@ StyledWindow {
             anchors.margins: -50 // Make border thicker to smooth out bulge from closed drawers
             group: blobGroup
             radius: root.borderRounding
+            visible: Boolean(root.borderThickness > 0 || root.borderRounding > 0 || bar.implicitWidth > 0)
             borderLeft: bar.implicitWidth - anchors.margins - root.sdfBorderOffset
             borderRight: root.borderThickness - anchors.margins - root.sdfBorderOffset
             borderTop: root.borderThickness - anchors.margins - root.sdfBorderOffset
@@ -521,7 +521,7 @@ StyledWindow {
         Region {
             x: 0
             y: 0
-            width: shellBlurActive && (bar.implicitWidth > Config.border.thickness) ? bar.implicitWidth : 0
+            width: shellBlurActive && (bar.implicitWidth > root.borderThickness) ? bar.implicitWidth : 0
             height: shellBlurActive ? root.height : 0
         }
 

@@ -1,48 +1,32 @@
+from __future__ import annotations
+
+import os
 import shutil
-import textwrap
+import subprocess
 from argparse import Namespace
+from datetime import datetime
 from pathlib import Path
+from typing import Callable
 
-from nilastia.utils.dots.deployer import Deployer
-from nilastia.utils.dots.legacy import (
-    LEGACY_META_PKG,
-    detect_legacy_repo,
-    legacy_config_symlinks,
-    legacy_symlinks,
-    legacy_to_delete,
-)
-from nilastia.utils.dots.manifest import ComponentError, Manifest, ManifestError
-from nilastia.utils.dots.misc import build_local_packages, run_hooks
-from nilastia.utils.dots.packages import DEFAULT_AUR_HELPER, PackageError, PackageInstaller
-from nilastia.utils.dots.source import DotsSource, SourceError
+from nilastia.subcommands.doctor import Command as DoctorCommand
 from nilastia.utils.dots.state import DotsState
-from nilastia.utils.io import confirm, disable_input, fatal, info, log, pause, prompt_selection, warn
-from nilastia.utils.paths import (
-    config_backup_dir,
-    config_dir,
-    cache_dir,
+from nilastia.utils.installer_tui import (
+    ChecklistItem,
+    ExecutionStep,
+    InteractiveWizard,
+    run_steps_with_tui,
+    stream_command,
 )
-
-
-def _parse_list_arg(value: str | None) -> list[str] | None:
-    if value is None:
-        return None
-    return [item.strip() for item in value.split(",") if item.strip()]
-
-
-def _deref_symlink(link: Path, target: Path) -> None:
-    """Replace symlink `link` with a real copy of `target`'s content."""
-
-    bak = link.rename(link.parent / f"{link.name}.bak")
-    try:
-        if target.is_dir():
-            shutil.copytree(target, link, symlinks=True)
-        else:
-            shutil.copy2(target, link)
-    except OSError:
-        bak.rename(link)
-        raise
-    bak.unlink()
+from nilastia.utils.io import info, log, warn
+from nilastia.utils.system import (
+    PACKAGE_GROUPS,
+    PackageGroup,
+    SystemProfile,
+    check_missing_binaries,
+    detect_system,
+    packages_for_group,
+    repo_root,
+)
 
 
 class Command:
@@ -52,376 +36,366 @@ class Command:
         self.args = args
 
     def run(self) -> None:
-        if self.args.noconfirm:
-            disable_input()
+        noconfirm = bool(getattr(self.args, "noconfirm", False))
+        no_tui = bool(getattr(self.args, "no_tui", False))
+        skip_pkgs = bool(getattr(self.args, "skip_packages", False))
+        preferred_aur = getattr(self.args, "aur_helper", None)
 
-        self.print_greeting()
-        self.migrate_from_other_wm()
-        self.create_backup()
-        
-        legacy_dir = detect_legacy_repo()  # Detect legacy repo first cause deploy overwrites legacy syms
+        profile = detect_system(preferred_aur=preferred_aur)
+        root = repo_root()
 
-        source, tip, manifest = self.fetch_manifest()
-        
-        # Determine packages installer and check optional prereqs
-        installer = PackageInstaller.get(self.args.aur_helper, self.args.noconfirm)
-        self.install_prereqs(installer)
-
-        try:
-            installer, packages, local_packages = self.install_packages(source, manifest)
-        except PackageError as e:
-            fatal(e)
-            
-        run_hooks(manifest, "post_package")
-        self.dereference_legacy(legacy_dir)  # Copy legacy content into place before deploy overwrites the symlinks
-        deployed = self.deploy_configs(source, manifest)
-        
-        # Auto-configure systemd service overrides and Wayland sessions
-        self.setup_systemd_and_session()
-        
-        run_hooks(manifest, "post_install")
-
-        DotsState(
-            aur_helper=getattr(installer, "helper", DEFAULT_AUR_HELPER),
-            applied_rev=tip,
-            enabled_components=manifest.enabled_components,
-            packages=packages,
-            local_packages=local_packages,
-            deployed_files=deployed,
-        ).save()
-
-        self.migrate_legacy(installer, legacy_dir)
-        self.print_done()
-
-    def print_greeting(self) -> None:
-        print(
-            "\033[38;2;150;241;241m"  # Nilastia colour
-            + textwrap.dedent(
-                r"""
-                ╭─────────────────────────────────────────────────╮
-                │      _   ___ _             _   _                │
-                │     | \ | (_) |           | | (_)               │
-                │     |  \| |_| | __ _  ___ | |_ _  __ _          │
-                │     | . ` | | |/ _` |/ __|| __| |/ _` |         │
-                │     | |\  | | | (_| |\__ \| |_| | (_| |         │
-                │     |_| \_|_|_|\__,_||___/ \__|_|\__,_|         │
-                │                                                 │
-                ╰─────────────────────────────────────────────────╯
-                """
+        items = self._build_checklist(profile, skip_pkgs=skip_pkgs)
+        info_lines: list[str] = []
+        if profile.power_daemon:
+            info_lines.append(
+                f"Active power daemon detected ({profile.power_daemon}) — power daemon install will be skipped."
             )
-            + "\033[0m"
-        )
-        info("Welcome to the Nilastia Desktop Environment installer!")
-        info("Here's a quick overview of what this installer will configure:")
-        info("  - Install system dependency packages via AUR helper")
-        info("  - Setup desktop shell configurations and systemd user services")
-        info("  - Scan for migrations and back up conflicting directories safely")
-        pause()
-        print()
+        if profile.pkg_manager is None:
+            info_lines.append(
+                "Unsupported package manager: running in binary-check + local build mode."
+            )
 
-    def migrate_from_other_wm(self) -> None:
-        print()
-        log("Scanning for other Window Manager configurations...")
-        wms = [
-            ("hypr", "Hyprland"),
-            ("sway", "Sway"),
-            ("i3", "i3wm"),
-            ("niri", "Existing Niri"),
-        ]
-        found = []
-        for folder, name in wms:
-            if (config_dir / folder).exists():
-                found.append((folder, name))
-
-        if found:
-            info(f"Detected existing configurations for: {', '.join(name for _, name in found)}")
-            if confirm("Would you like to safely back up these directories before proceeding?", default=True):
-                from datetime import datetime
-                import tarfile
-                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-                backup_root = cache_dir / "nilastia" / "backups"
-                backup_root.mkdir(parents=True, exist_ok=True)
-                backup_file = backup_root / f"migration_backup_{timestamp}.tar.gz"
-
-                with tarfile.open(backup_file, "w:gz") as tar:
-                    for folder, name in found:
-                        log(f"  Backing up {name} config folder...")
-                        tar.add(config_dir / folder, arcname=f"config/{folder}")
-                info(f"Backup saved to: {backup_file.name}")
-
-    def install_prereqs(self, installer: PackageInstaller) -> None:
-        if self.args.noconfirm:
-            return
-
-        print()
-        log("Select additional Nilastia modules/dependencies to install:")
-        choices = [
-            "Screen Recording Support (wf-recorder, pipewire, wireplumber)",
-            "Video Wallpaper Utilities (mpv, swaybg)",
-            "System Monitoring Fonts & Icons (ttf-nerd-fonts-symbols-common, otf-font-awesome)",
-            "Simultaneous Wi-Fi Hotspot Repeater Support (hostapd, linux-wifi-hotspot-bin)",
-        ]
-        selected = prompt_selection(choices, "Optional components to install?")
-
-        packages = []
-        if any("Screen Recording" in s for s in selected):
-            packages.extend(["wf-recorder", "pipewire", "pipewire-pulse", "wireplumber"])
-        if any("Video Wallpaper" in s for s in selected):
-            packages.extend(["mpv", "swaybg"])
-        if any("System Monitoring Fonts" in s for s in selected):
-            packages.extend(["ttf-nerd-fonts-symbols-common", "otf-font-awesome"])
-        if any("Simultaneous Wi-Fi Hotspot" in s for s in selected):
-            packages.extend(["hostapd", "linux-wifi-hotspot-bin"])
-
-        if packages:
-            log(f"Installing selected packages: {', '.join(packages)}...")
-            try:
-                installer.install(packages)
-                info("Packages installed successfully.")
-            except Exception as e:
-                warn(f"Failed to install some optional packages: {e}")
-
-    def setup_systemd_and_session(self) -> None:
-        print()
-        log("Configuring display manager session and priorities...")
-        try:
-            # Rebrand/rename the systemd service unit file from dots to nilastia namespace!
-            old_service = Path.home() / ".config" / "systemd" / "user" / "niri-caelestia-shell.service"
-            new_service = Path.home() / ".config" / "systemd" / "user" / "niri-nilastia-shell.service"
-            
-            new_service.parent.mkdir(parents=True, exist_ok=True)
-            
-            if old_service.exists():
-                content = old_service.read_text()
-                content = content.replace("caelestia", "nilastia")
-                new_service.write_text(content)
-                old_service.unlink()
-                info("  Rebranded niri-caelestia-shell.service to niri-nilastia-shell.service")
-            else:
-                # Fresh install: deploy from our extras template and resolve absolute path dynamically
-                repo_root = Path(__file__).parent.parent.parent.parent.parent
-                template_path = repo_root / "extras" / "niri-nilastia-shell.service"
-                if template_path.exists():
-                    content = template_path.read_text()
-                    content = content.replace("@REPO_ROOT@", str(repo_root))
-                    new_service.write_text(content)
-                    info("  Deployed new niri-nilastia-shell.service from template")
-
-            from nilastia.subcommands.doctor import Command as DoctorCommand
-            doc = DoctorCommand(Namespace())
-            doc.fix_service_priorities()
-            doc.fix_session_registration()
-
-            import subprocess
-            subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
-            subprocess.run(["systemctl", "--user", "enable", "niri-nilastia-shell.service"], check=True)
-            subprocess.run(["systemctl", "--user", "start", "niri-nilastia-shell.service"], check=False)
-            info("  Activated and started niri-nilastia-shell.service")
-        except Exception as e:
-            warn(f"Failed to run automatic alignments: {e}")
-
-    def create_backup(self) -> None:
-        if config_dir.exists():
-            if not confirm("Back up your ~/.config directory?", default=True):
+        use_tui = not noconfirm and not no_tui
+        if use_tui:
+            wizard = InteractiveWizard(
+                mode_title="Installer",
+                profile=profile,
+                items=items,
+                info_lines=info_lines,
+            )
+            if not wizard.run_selection():
+                warn("Installation cancelled by user.")
                 return
 
-            log(f"Creating a backup of {config_dir}...")
-            if config_backup_dir.exists():
-                if not confirm("A backup already exists, overwrite?", default=False):
-                    info("Not creating backup.")
-                    return
+        selected_ids = {it.id for it in items if it.enabled}
+        steps = self._build_steps(root, profile, selected_ids, noconfirm=noconfirm)
 
-                log("Deleting old backup...")
-                shutil.rmtree(config_backup_dir)
+        errors = run_steps_with_tui(
+            title="Installer",
+            steps=steps,
+            use_tui=not no_tui,
+        )
 
-            shutil.copytree(config_dir, config_backup_dir, symlinks=True)
-            info(f"Created backup at {config_backup_dir}")
+        self._save_state(root, profile, selected_ids)
+        self._print_summary(steps, errors)
 
-    def fetch_manifest(self) -> tuple[DotsSource, str, Manifest]:
-        print()
-        log("Fetching dots repo...")
-        source = DotsSource()
-        try:
-            source.ensure()
-            tip = source.checkout_tip()
-        except SourceError as e:
-            fatal(e)
+    def _build_checklist(self, profile: SystemProfile, skip_pkgs: bool) -> list[ChecklistItem]:
+        items: list[ChecklistItem] = []
 
-        enable = _parse_list_arg(self.args.enable_components) or []
-        disable = _parse_list_arg(self.args.disable_components) or []
-        if "hypr" not in enable and "hypr" not in disable:
-            disable.append("hypr")
-        try:
-            manifest = source.manifest_at(tip)
+        if not skip_pkgs and profile.pkg_manager in ("pacman", "dnf"):
+            for group in PACKAGE_GROUPS:
+                enabled = group.default_enabled
+                if group.id == "power_daemon" and profile.power_daemon:
+                    enabled = False
+                if group.id == "wifi_hotspot" and profile.is_vm:
+                    enabled = False
+                items.append(
+                    ChecklistItem(
+                        id=f"pkg:{group.id}",
+                        label=group.title,
+                        description=group.description,
+                        enabled=enabled,
+                        locked=group.required,
+                    )
+                )
 
-            # No flags given, prompt user for non-default components
-            if enable is None and disable is None:
-                optional = [name for name, comp in manifest.components.items() if not comp.default]
-                if optional:
-                    enable = prompt_selection(optional, "Components to enable?")
+        items.extend(
+            [
+                ChecklistItem(
+                    id="step:build",
+                    label="Build & Link Nilastia Shell + CLI",
+                    description="Compile C++/QML plugins with CMake and link ~/.local/bin/nilastia",
+                    enabled=True,
+                    locked=True,
+                ),
+                ChecklistItem(
+                    id="step:niri_config",
+                    label="Deploy Niri Configs (with automatic backup)",
+                    description="Back up existing ~/.config/niri and deploy Nilastia's Niri bindings",
+                    enabled=True,
+                    locked=False,
+                ),
+                ChecklistItem(
+                    id="step:shell_rc",
+                    label="Configure Shell PATH (Fish & Bash)",
+                    description="Ensure ~/.local/bin is in PATH and clean legacy caelestia paths",
+                    enabled=True,
+                    locked=False,
+                ),
+                ChecklistItem(
+                    id="step:systemd",
+                    label="Register Systemd User Service & Session",
+                    description="Install niri-nilastia-shell.service, GPU/scheduler priorities & portal",
+                    enabled=profile.has_systemd,
+                    locked=False,
+                ),
+            ]
+        )
+        return items
 
-            manifest.resolve_components(enable=enable, disable=disable)
-        except (SourceError, ManifestError, ComponentError) as e:
-            fatal(e)
+    def _build_steps(
+        self,
+        root: Path,
+        profile: SystemProfile,
+        selected_ids: set[str],
+        noconfirm: bool,
+    ) -> list[ExecutionStep]:
+        selected_groups = [
+            g for g in PACKAGE_GROUPS if f"pkg:{g.id}" in selected_ids
+        ]
 
-        names = ", ".join(manifest.enabled_components) or "none"
-        info(f"Enabled components: {names}")
+        steps: list[ExecutionStep] = []
 
-        return source, tip, manifest
+        if selected_groups and profile.pkg_manager in ("pacman", "dnf"):
+            steps.append(
+                ExecutionStep(
+                    id="packages",
+                    label="Install system & optional packages",
+                    fn=lambda cb: self._step_install_packages(profile, selected_groups, noconfirm, cb),
+                )
+            )
+        else:
+            steps.append(
+                ExecutionStep(
+                    id="check_bins",
+                    label="Verify required build & runtime binaries",
+                    fn=lambda cb: self._step_check_binaries(cb),
+                )
+            )
 
-    def deploy_configs(self, source: DotsSource, manifest: Manifest) -> dict[str, str]:
-        print()
-        log("Installing configs...")
-        deployer = Deployer()
-        for entry in manifest.enabled_entries():
-            src = source.working_path(entry.expanded_src())
-            if not src.exists():
-                warn(f"missing in source, skipping: {entry.src}")
+        steps.append(
+            ExecutionStep(
+                id="build",
+                label="Build C++/QML plugins & link Nilastia",
+                fn=lambda cb: self._step_build_and_link(root, cb),
+            )
+        )
+
+        if "step:niri_config" in selected_ids:
+            steps.append(
+                ExecutionStep(
+                    id="niri",
+                    label="Backup & deploy Niri configuration",
+                    fn=lambda cb: self._step_deploy_niri(root, cb),
+                )
+            )
+
+        if "step:shell_rc" in selected_ids:
+            steps.append(
+                ExecutionStep(
+                    id="shell_rc",
+                    label="Update Fish & Bash PATH configuration",
+                    fn=lambda cb: self._step_shell_rc(cb),
+                )
+            )
+
+        if "step:systemd" in selected_ids:
+            steps.append(
+                ExecutionStep(
+                    id="systemd",
+                    label="Configure systemd service & session priorities",
+                    fn=lambda cb: self._step_systemd(root, profile, cb),
+                )
+            )
+
+        return steps
+
+    def _step_install_packages(
+        self,
+        profile: SystemProfile,
+        groups: list[PackageGroup],
+        noconfirm: bool,
+        log_cb: Callable[[str], None],
+    ) -> None:
+        native: list[str] = []
+        aur: list[str] = []
+        for g in groups:
+            if g.id == "power_daemon" and profile.power_daemon:
+                log_cb(f"Skipping {g.title}: {profile.power_daemon} already active.")
                 continue
+            n, a = packages_for_group(g, profile)
+            for p in n:
+                if p not in native:
+                    native.append(p)
+            for p in a:
+                if p not in aur:
+                    aur.append(p)
 
-            dests = entry.expanded_dests()
-            if not dests:
-                warn(f"dest glob matched nothing, skipping: {entry.dest}")
-                continue
+        if profile.family == "arch":
+            if native:
+                cmd = ["sudo", "pacman", "-S", "--needed"]
+                if noconfirm:
+                    cmd.append("--noconfirm")
+                cmd.extend(native)
+                stream_command(cmd, log_cb)
 
-            for dest in dests:
-                deployer.place(src, Path(dest))
-                info(f"{entry.src} -> {dest}")
+            if aur:
+                if profile.aur_helper:
+                    cmd = [profile.aur_helper, "-S", "--needed"]
+                    if noconfirm:
+                        cmd.append("--noconfirm")
+                    cmd.extend(aur)
+                    rc = stream_command(cmd, log_cb, check=False)
+                    if rc != 0:
+                        log_cb(f"Warning: some AUR packages failed via {profile.aur_helper}: {' '.join(aur)}")
+                else:
+                    log_cb(f"No AUR helper (paru/yay) found; install manually if needed: {' '.join(aur)}")
 
-        # Copy niri configuration from local repo if present
-        repo_niri = Path(__file__).parent.parent.parent.parent.parent / "niri"
-        if repo_niri.is_dir():
-            dest_niri = Path.home() / ".config" / "niri"
-            import shutil
-            if dest_niri.exists():
-                shutil.rmtree(dest_niri)
-            shutil.copytree(repo_niri, dest_niri)
-            info("  Deployed Niri configuration from repository to ~/.config/niri/")
-        
-        # Rebrand fish config paths from caelestia to nilastia namespace!
+        elif profile.family == "fedora" and native:
+            cmd = ["sudo", "dnf", "install", "-y" if noconfirm else ""]
+            cmd = [c for c in cmd if c] + native
+            stream_command(cmd, log_cb)
+
+    def _step_check_binaries(self, log_cb: Callable[[str], None]) -> None:
+        core = [g for g in PACKAGE_GROUPS if g.required]
+        missing = check_missing_binaries(core)
+        if missing:
+            log_cb(f"Missing binaries in PATH: {', '.join(missing)}")
+            raise RuntimeError(f"Missing required binaries: {', '.join(missing)}")
+        log_cb("All required build & runtime binaries found in PATH.")
+
+    def _step_build_and_link(self, root: Path, log_cb: Callable[[str], None]) -> None:
+        build_dir = root / "build"
+        install_prefix = build_dir / "install"
+        jobs = str(os.cpu_count() or 4)
+
+        stream_command(
+            [
+                "cmake",
+                "-B",
+                str(build_dir),
+                f"-DCMAKE_INSTALL_PREFIX={install_prefix}",
+                "-DVERSION=0.1.0",
+            ],
+            log_cb,
+            cwd=str(root),
+        )
+        stream_command(
+            ["cmake", "--build", str(build_dir), f"-j{jobs}"],
+            log_cb,
+            cwd=str(root),
+        )
+        stream_command(
+            ["cmake", "--install", str(build_dir)],
+            log_cb,
+            cwd=str(root),
+        )
+
+        local_bin = Path.home() / ".local" / "bin"
+        local_bin.mkdir(parents=True, exist_ok=True)
+        bin_link = local_bin / "nilastia"
+        if bin_link.is_symlink() or bin_link.exists():
+            bin_link.unlink()
+        bin_link.symlink_to(root / "bin" / "nilastia")
+        log_cb(f"Linked {bin_link} -> {root / 'bin' / 'nilastia'}")
+
+        qs_dir = Path.home() / ".config" / "quickshell"
+        qs_dir.mkdir(parents=True, exist_ok=True)
+        qs_target = install_prefix / "etc" / "xdg" / "quickshell" / "nilastia"
+        qs_link = qs_dir / "niri-nilastia-shell"
+        if qs_link.is_symlink() or qs_link.exists():
+            if qs_link.is_dir() and not qs_link.is_symlink():
+                shutil.rmtree(qs_link)
+            else:
+                qs_link.unlink()
+        qs_link.symlink_to(qs_target)
+        log_cb(f"Linked {qs_link} -> {qs_target}")
+
+    def _step_deploy_niri(self, root: Path, log_cb: Callable[[str], None]) -> None:
+        repo_niri = root / "niri"
+        if not repo_niri.is_dir():
+            log_cb("No niri/ directory in repo; skipping.")
+            return
+
+        dest_niri = Path.home() / ".config" / "niri"
+        if dest_niri.exists() or dest_niri.is_symlink():
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            backup_dir = Path.home() / ".config" / f"niri.bak.{stamp}"
+            shutil.move(str(dest_niri), str(backup_dir))
+            log_cb(f"Backed up existing ~/.config/niri -> {backup_dir}")
+
+        shutil.copytree(repo_niri, dest_niri)
+        log_cb(f"Deployed Niri configuration -> {dest_niri}")
+
+    def _step_shell_rc(self, log_cb: Callable[[str], None]) -> None:
         fish_config = Path.home() / ".config" / "fish" / "config.fish"
         if fish_config.exists():
             content = fish_config.read_text()
-            content = content.replace("~/.local/state/caelestia/sequences.txt", "~/.local/state/nilastia/sequences.txt")
-            content = content.replace("$XDG_CONFIG_HOME/caelestia", "$XDG_CONFIG_HOME/nilastia")
-            content = content.replace("$HOME/.config/caelestia", "$HOME/.config/nilastia")
-            
-            # Append local bin to PATH in fish config if not already present
-            if 'set -p PATH' not in content:
-                content += '\n\n# Add local bin to PATH\nif not contains "$HOME/.local/bin" $PATH\n    set -p PATH "$HOME/.local/bin"\nend\n'
-            
-            fish_config.write_text(content)
-            info("  Rebranded config.fish paths and added ~/.local/bin to PATH")
+            updated = (
+                content.replace("~/.local/state/caelestia/sequences.txt", "~/.local/state/nilastia/sequences.txt")
+                .replace("$XDG_CONFIG_HOME/caelestia", "$XDG_CONFIG_HOME/nilastia")
+                .replace("$HOME/.config/caelestia", "$HOME/.config/nilastia")
+            )
+            if "$HOME/.local/bin" not in updated:
+                updated += '\n\n# Add local bin to PATH\nif not contains "$HOME/.local/bin" $PATH\n    set -p PATH "$HOME/.local/bin"\nend\n'
+            if updated != content:
+                fish_config.write_text(updated)
+                log_cb("Updated ~/.config/fish/config.fish")
 
-        # Add local bin to PATH in bashrc
         bashrc = Path.home() / ".bashrc"
         if bashrc.exists():
             content = bashrc.read_text()
-            if '$HOME/.local/bin' not in content:
+            if "$HOME/.local/bin" not in content:
                 content += '\n\n# Add local bin to PATH\nif [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then\n    export PATH="$HOME/.local/bin:$PATH"\nfi\n'
                 bashrc.write_text(content)
-                info("  Added ~/.local/bin to PATH in .bashrc")
+                log_cb("Added ~/.local/bin to PATH in ~/.bashrc")
 
-        return deployer.deployed_files
-
-    def install_packages(
-        self, source: DotsSource, manifest: Manifest
-    ) -> tuple[PackageInstaller, dict[str, str], dict[str, list[str]]]:
-        installer = PackageInstaller.get(self.args.aur_helper, self.args.noconfirm)
-
-        packages = {}
-        desired = [pkg for pkg in manifest.enabled_packages() if pkg not in (
-            "caelestia-shell", "caelestia-cli", 
-            "caelestia-shell-git", "caelestia-cli-git",
-            "nilastia-shell", "nilastia-cli",
-            "nilastia-shell-git", "nilastia-cli-git",
-            "firefox", "zed", "vscode", "vscodium", "vscodium-bin", 
-            "vscodium-bin-marketplace", "spotify", "spicetify-cli", 
-            "spicetify-marketplace-bin", "discord", "equibop-bin", 
-            "todoist-appimage", "zen-browser-bin", "code"
-        )]
-        if desired:
-            print()
-            log("Installing packages...")
-            # Record each desired name -> its real installed name so removal later is exact
-            packages = dict(zip(desired, installer.install(desired)))
-
-        local_packages = {}
-        local_dirs = manifest.enabled_local_packages()
-        if local_dirs:
-            print()
-            log("Building local packages...")
-            local_packages = build_local_packages(installer, source, local_dirs)
-
-        return installer, packages, local_packages
-
-    def dereference_legacy(self, legacy_dir: Path | None) -> None:
-        """Replace legacy symlinks with real copies of their targets."""
-
-        symlinks = legacy_symlinks(legacy_dir)
-        if not symlinks:
+    def _step_systemd(self, root: Path, profile: SystemProfile, log_cb: Callable[[str], None]) -> None:
+        if not profile.has_systemd:
+            log_cb("Systemd not active; skipping service registration.")
             return
 
-        print()
-        log("Preserving content from legacy symlinks...")
-        for path in symlinks:
-            target = path.resolve()
-            if not target.exists():
-                continue
+        systemd_user_dir = Path.home() / ".config" / "systemd" / "user"
+        systemd_user_dir.mkdir(parents=True, exist_ok=True)
+        service_dest = systemd_user_dir / "niri-nilastia-shell.service"
+        service_template = root / "extras" / "niri-nilastia-shell.service"
 
-            try:
-                _deref_symlink(path, target)
-                info(f"Copied {target} -> {path}")
-            except OSError as e:
-                warn(f"failed to preserve {path}: {e}")
+        if service_template.is_file():
+            content = service_template.read_text().replace("@REPO_ROOT@", str(root))
+            service_dest.write_text(content)
+            log_cb(f"Installed {service_dest}")
 
-    def deref_backup_syms(self, legacy_dir: Path | None) -> None:
-        """Deref the backup's legacy symlinks before the repo is cleared, so the backup keeps real content."""
+        doc = DoctorCommand(Namespace())
+        doc.fix_service_priorities()
+        if not Path("/usr/share/wayland-sessions/niri.desktop").exists():
+            doc.fix_session_registration()
+        log_cb("Applied service priorities & session registration.")
 
-        if not config_backup_dir.is_dir():
-            return
+        res = subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True, text=True)
+        if res.returncode == 0:
+            subprocess.run(
+                ["systemctl", "--user", "enable", "niri-nilastia-shell.service"],
+                capture_output=True,
+                text=True,
+            )
+            log_cb("Enabled niri-nilastia-shell.service")
+        else:
+            log_cb("Note: systemd user bus not active in current shell; enable service after login.")
 
-        for link in legacy_config_symlinks(config_backup_dir, legacy_dir):
-            target = link.resolve()
-            if not target.exists():
-                continue
-
-            try:
-                _deref_symlink(link, target)
-            except OSError as e:
-                warn(f"failed to preserve {link} in backup: {e}")
-
-    def migrate_legacy(self, installer: PackageInstaller, legacy_dir: Path | None) -> None:
-        """Clean up a previous install.fish setup (repo, symlinks and metapackage)."""
-
-        to_delete = legacy_to_delete(legacy_dir)
-        meta_installed = installer.is_installed(LEGACY_META_PKG)
-        if not to_delete and not meta_installed:
-            return
-
-        print()
-        log("Found a legacy installation...")
-        if not confirm("Clear legacy installation?"):
-            return
-
-        deployer = Deployer()
+    def _save_state(self, root: Path, profile: SystemProfile, selected_ids: set[str]) -> None:
         try:
-            self.deref_backup_syms(legacy_dir)
-            for path in to_delete:
-                deployer.remove(path)
-                info(f"Deleted {path}")
+            rev = subprocess.check_output(
+                ["git", "-C", str(root), "rev-parse", "HEAD"],
+                text=True,
+            ).strip()
+        except Exception:
+            rev = "local"
 
-            if meta_installed:
-                log("Removing legacy meta package...")
-                installer.remove([LEGACY_META_PKG])
-        except (OSError, PackageError) as e:
-            warn(f"could not fully clear the legacy installation: {e}")
+        state = DotsState.load()
+        state.applied_rev = rev
+        state.aur_helper = profile.aur_helper or "none"
+        state.enabled_components = sorted(selected_ids)
+        state.save()
 
-    def print_done(self) -> None:
+    def _print_summary(self, steps: list[ExecutionStep], errors: list[str]) -> None:
         print()
-        info("All done! Nilastia has been installed successfully.")
-        info("A few things to finish up:")
-        info("  - A reboot/logout is recommended to apply GPU and Nice scheduler priorities.")
-        info("  - Edit your compositor bindings in: ~/.config/niri/config.kdl")
-        info("  - Run 'nilastia shell status' to check on shell services.")
-        info("Enjoy your clean scrollable Wayland workspace!")
+        if errors:
+            warn("Nilastia installation finished with errors:")
+            for err in errors:
+                warn(f"  - {err}")
+        else:
+            info("All done! Nilastia has been installed successfully.")
+        info("Next steps:")
+        info("  - Edit compositor bindings in: ~/.config/niri/config.kdl")
+        info("  - Run 'nilastia doctor' to verify system health & GPU/scheduler priorities.")
+        info("  - Run 'nilastia update' (or './setup update') anytime to pull & rebuild.")

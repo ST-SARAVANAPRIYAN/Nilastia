@@ -46,26 +46,18 @@ void main() {
         return;
     }
 
-    // Outside the component: drop shadow falloff
+    // Outside the component: smooth exponential drop shadow falloff (no stepped halo)
     if (d >= shadowSoftness) {
         fragColor = vec4(0.0);
         return;
     }
 
-    // Tight contact shadow: quartic falloff (0..contactReach px)
-    float contactReach = min(6.0, shadowSoftness * 0.5);
-    float cT = clamp(d / max(contactReach, 1.0), 0.0, 1.0);
-    float cFalloff = 1.0 - cT * cT;
-    float contact = cFalloff * cFalloff;
+    float ambient = exp(-d / max(shadowSoftness * 0.38, 2.0));
+    float contact = exp(-d / max(min(6.0, shadowSoftness * 0.25), 1.0));
+    float edgeFade = 1.0 - smoothstep(shadowSoftness * 0.60, shadowSoftness, d);
 
-    // Ambient diffuse shadow: smooth bell curve (0..shadowSoftness px)
-    float aT = clamp(d / max(shadowSoftness, 1.0), 0.0, 1.0);
-    float aFalloff = 1.0 - aT * aT;
-    float ambient = aFalloff * aFalloff;
-
-    // Combine contact occlusion and ambient diffusion
-    float intensity = clamp(contact * 0.60 + ambient * 0.40, 0.0, 1.0);
-    float alpha = intensity * shadowColor.a * shadowOpacity * qt_Opacity;
+    float intensity = clamp((ambient * 0.65 + contact * 0.35) * edgeFade, 0.0, 1.0);
+    float alpha = intensity * shadowColor.a * shadowOpacity * 0.72 * qt_Opacity;
 
     fragColor = vec4(shadowColor.rgb * alpha, alpha);
 }

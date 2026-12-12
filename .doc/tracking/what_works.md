@@ -101,6 +101,7 @@ nilastia wallpaper set /path/to/your/wallpaper.jpg
 
 ### What Works
 *   **No Bleeding/Artifacts:** Closed panels (like Dashboard and Utilities) sitting offscreen no longer warp the screen border or bleed color/SDF calculations due to the visibility checks.
+*   **Dynamic Cutout Clean Closure:** Closing the Dashboard (or any drawer) cleanly and immediately removes its cutout dent from the top desktop frame (`BlobInvertedRect`) without requiring a secondary toggle or notification event.
 *   **No Double-Drawing Lines (1px Seams):** Active panels (like the Utilities panel on the right) no longer show a thin 1px vertical gray line next to their outer boundaries. This is resolved by the distance-based discard check inside the shader (`mySdf > smoothFactor`), preventing the fullscreen screen-frame renderer from double-drawing the boundary pixels of other shapes.
 *   **Cleaner Closed Panel Tracking:** Bound `sessionBg` and `osdBg` panel properties in `ContentWindow.qml` to their actual inner components rather than wrappers, ensuring they are completely hidden and skipped when not active.
 
@@ -1809,5 +1810,136 @@ quickshell -c niri-nilastia-shell ipc call drawers toggle utilities && sleep 0.1
 
 # 4. Inspect /tmp/test_utils_slide.png: verify the sliding panel has a clean edge with zero shadow silhouette or blurred rectangle dragging behind it
 ```
+
+---
+
+## Desktop Cutout Frame Toggle & Dynamic Size Controls
+
+### What Works
+* **Master Cutout Toggle (`GlobalConfig.border.enabled`):**
+  - Toggling off completely hides the outer screen frame (`BlobInvertedRect`), sets Wayland layer-shell exclusion zones to 0px on top, right, and bottom, removes the input mask padding in `Regions.qml`, and automatically hides the cutout ambient drop shadow (`shellCutoutShadow`).
+  - Application windows tile 100% edge-to-edge against physical display boundaries without gaps or bezel clipping.
+* **Cutout Border Thickness Adjustment (0 to 50px):**
+  - Adjusting `GlobalConfig.border.thickness` dynamically resizes the frame margins across `ContentWindow.qml`, updates Niri's `exclusiveZone` in real time, and rescales the cutout shadow boundary.
+* **Cutout Corner Radius Adjustment (0 to 60px):**
+  - Dynamically modifies the inner corner rounding radius in `ContentWindow.qml` (`radius: root.borderRounding`) and updates `shellCutoutShadow`'s signed distance field shader radius.
+* **Metaball Blend Smoothing Adjustment (0 to 40px):**
+  - Configures the organic blend transition radius between the frame and incoming drawers (`GlobalConfig.border.smoothing`).
+* **Settings Integration:**
+  - Dedicated "Desktop Cutout Frame" section in Nexus Compositor Settings (`CompositorBorders.qml`) with reactive card expansion and Material 3 corner rounding.
+  - Controls are serialized into `~/.config/nilastia/shell.json` under `"border"`.
+
+### How to Test / Run
+```bash
+# 1. Disable the desktop cutout frame via shell.json or Nexus:
+python3 -c "
+import json, os
+p = os.path.expanduser('~/.config/nilastia/shell.json')
+with open(p, 'r') as f:
+    d = json.load(f)
+d.setdefault('border', {})['enabled'] = False
+with open(p, 'w') as f:
+    json.dump(d, f, indent=2)
+"
+
+# 2. Verify windows tile completely edge-to-edge with 0px margin:
+grim /tmp/test_cutout_off.png
+
+# 3. Re-enable with custom thickness and corner rounding:
+python3 -c "
+import json, os
+p = os.path.expanduser('~/.config/nilastia/shell.json')
+with open(p, 'r') as f:
+    d = json.load(f)
+d['border'] = {'enabled': True, 'thickness': 14, 'rounding': 28, 'smoothing': 20}
+with open(p, 'w') as f:
+    json.dump(d, f, indent=2)
+"
+
+# 4. Verify frame and cutout shadow update smoothly:
+grim /tmp/test_cutout_custom.png
+```
+
+---
+
+## 👆 Zero-Cutout Panel Edge Triggers on Non-Empty Workspaces
+
+### What Works
+* **Zero-Cutout Click / Hover Triggering:**
+  - When the desktop cutout is disabled (`border.enabled = false`), closed panels with `revealMode == "click"` or `"hover"` (such as Dashboard, Launcher, Sidebar, and Utilities) retain a precise 4px interactive trigger mask strictly along their width at the screen perimeter.
+  - On non-empty workspaces (where application windows are open), moving the cursor to the top edge and clicking immediately reveals the dashboard without clicks passing through to client windows.
+  - When opened, clicking outside the drawer or clicking the edge trigger strip again reliably closes the panel.
+  - Zero encroachment on tiled window headers or controls outside the panel's bounded horizontal/vertical span.
+
+### How to Test / Run
+```bash
+# 1. Set dashboard to click-to-open mode and disable desktop cutout
+python3 -c "
+import json, os
+p = os.path.expanduser('~/.config/nilastia/shell.json')
+with open(p, 'r') as f:
+    d = json.load(f)
+d.setdefault('border', {})['enabled'] = False
+d.setdefault('dashboard', {})['revealMode'] = 'click'
+with open(p, 'w') as f:
+    json.dump(d, f, indent=2)
+"
+
+# 2. Open an application window (e.g., terminal or browser)
+# 3. Move mouse to the top edge centered on screen and click
+# 4. Verify the dashboard smoothly opens
+```
+
+---
+
+## 🎬 Niri Animation Config Synchronization & Curated Presets
+
+### What Works
+* **Complete Niri 26.04 Animation Target Coverage:**
+  - Audited and exposed all 11 Niri compositor animation targets in `Compositor` C++ backend and `60-animations.kdl`:
+    1. `workspace-switch`: Virtual workspace switching glide.
+    2. `horizontal-view-movement`: Horizontal column navigation strip scrolling.
+    3. `window-movement`: Window repositioning and drag-and-drop between columns.
+    4. `window-open`: New window expansion and spawn entry.
+    5. `window-close`: Window dismiss and closing fade.
+    6. `window-resize`: Interactive column and window resizing.
+    7. `overview-open-close`: Workspace overview zoom-in/out transitions.
+    8. `config-notification-open-close`: Toast notifications when configs are saved.
+    9. `screenshot-ui-open`: Interactive screenshot selector modal.
+    10. `recent-windows-close`: Alt-Tab / recent windows switcher dismiss.
+    11. `exit-confirmation-open-close`: Session exit dialog popups.
+* **Three Personality Motion Presets & Dedicated Continuous Intensity Sliders (Recalibrated Slower & Smoother):**
+  - **🎬 Smooth (Cinematic):** Luxurious fluid glide with soft organic deceleration cushion ($\zeta: 0.94 \to 0.90$). Stiffness ranges from $k = 380$ (Level 1, ~340ms responsive glide) down to $k = 120$ (Level 10, ~680ms deep luxury glide), with $t^{0.75}$ scaling so Level 3 reaches $k \approx 290$ (~420ms) for immediate cinematic fluidity. Damping softened from 1.00 to 0.90–0.94 completely eliminates the "stucky" asymptotic crawl and epsilon snap.
+  - **⚡ Speed (Snappy):** Clean zero-overshoot snap ($\zeta=1.00$). Stiffness calibrated between $k = 450$ (Level 1, ~280ms calm standard) and $k = 950$ (Level 10, ~180ms instant snap) for snappy tiling without harsh screen tearing or visual stutter.
+  - **🫧 Punchy (Bouncy):** Tactile spring physics with real weight and travel. Stiffness lowered to $k = 320 \to 160$ with damping $\zeta: 0.88 \to 0.60$, delivering visible, playful elastic rebound (~400ms to 650ms) instead of high-frequency buzzing.
+* **Per-Preset Intensity Memory & Smooth Normalized Slider:**
+  - Each preset independently remembers its own intensity level (`smooth_intensity`, `speed_intensity`, `punchy_intensity` from 1 to 10).
+  - The slider operates seamlessly across the normalized `0.0` to `1.0` range, mapping directly to integer levels 1 through 10 without rounding locks or drag freezes.
+  - Wrapped with a non-blocking `WheelHandler` allowing instant mouse wheel stepping without stealing pointer grabs.
+  - An adaptive slider inside the hero card dynamically changes its label, physics mapping, and qualitative tier description (e.g. *"Crisp Smooth"*, *"Fluid Cinematic"*, *"Ultra Luxury Glide"*, or *"Moderate Fast"*, *"Pro Snappy"*, *"Instantaneous"*, or *"Subtle Cushion"*, *"Tactile Spring"*, *"Deep Punchy Rebound"*).
+  - Moving the slider or scrolling with the mouse wheel live-updates all 11 Niri targets in real time with debounced write to `~/.config/niri/config.d/60-animations.kdl`.
+* **Nexus Animation UI Integration:**
+  - Dynamic preset selection card with live active state indicators (`Smooth`, `Punchy`, `Speed`, and `Custom`).
+  - Added dedicated Stepper controls for **Horizontal Column Navigation**, **Window Movement & Drag**, and **Overview Mode Transitions** with calibrated step size (25) and updated speed indicators.
+  - Selecting any preset or intensity tier updates all QML controls in real time, writes all 11 blocks cleanly to `~/.config/niri/config.d/60-animations.kdl`, and triggers debounced `niri msg action load-config-file` without stutter.
+
+### How to Test / Run
+```bash
+# 1. Open Nexus settings:
+quickshell -c niri-nilastia-shell ipc call nexus open
+
+# 2. Click on "Compositor" -> "Animations"
+# 3. Click "Smooth", "Punchy", or "Speed" preset buttons
+# 4. Drag the intensity slider left and right or scroll with mouse wheel:
+#    - Verify the slider slides smoothly without getting locked or stuck.
+#    - Verify the level updates between 1 and 10 and the tier description updates.
+# 5. Check active 60-animations.kdl configuration:
+cat ~/.config/niri/config.d/60-animations.kdl
+
+# 6. Validate niri config syntax:
+niri validate
+```
+
+
 
 

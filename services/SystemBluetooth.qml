@@ -12,7 +12,7 @@ Singleton {
     property var devices: ({ "values": [] })
 
     readonly property Process statusProc: Process {
-        command: ["sh", "-c", "if rfkill list bluetooth 2>/dev/null | grep -q 'Soft blocked: yes'; then echo 'off'; elif bluetoothctl show 2>/dev/null | grep -q 'Powered: yes'; then echo 'on'; else echo 'off'; fi"]
+        command: ["sh", "-c", "if ! systemctl is-active --quiet bluetooth.service; then echo 'off'; elif rfkill list bluetooth 2>/dev/null | grep -q 'Soft blocked: yes'; then echo 'off'; elif bluetoothctl show 2>/dev/null | grep -q 'Powered: yes'; then echo 'on'; else echo 'off'; fi"]
         stdout: SplitParser {
             onRead: function(line) {
                 let clean = line.trim();
@@ -26,7 +26,7 @@ Singleton {
     }
 
     Timer {
-        interval: 3000
+        interval: 10000
         running: true
         repeat: true
         triggeredOnStart: true
@@ -47,13 +47,13 @@ Singleton {
 
     function enable(): void {
         enabled = true;
-        Quickshell.execDetached(["sh", "-c", "rfkill unblock bluetooth 2>/dev/null; sleep 0.2; bluetoothctl power on 2>/dev/null"]);
+        Quickshell.execDetached(["sh", "-c", "rfkill unblock bluetooth 2>/dev/null; systemctl start bluetooth.service 2>/dev/null; sleep 0.3; bluetoothctl power on 2>/dev/null"]);
         refreshTimer.restart();
     }
 
     function disable(): void {
         enabled = false;
-        Quickshell.execDetached(["sh", "-c", "bluetoothctl power off 2>/dev/null; sleep 0.2; rfkill block bluetooth 2>/dev/null"]);
+        Quickshell.execDetached(["sh", "-c", "bluetoothctl power off 2>/dev/null; sleep 0.2; rfkill block bluetooth 2>/dev/null; systemctl stop bluetooth.service 2>/dev/null"]);
         refreshTimer.restart();
     }
 

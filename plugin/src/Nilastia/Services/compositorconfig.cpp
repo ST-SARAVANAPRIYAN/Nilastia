@@ -361,7 +361,7 @@ QString setSpringParams(const QString& content, const QString& category, qreal d
     auto match = pattern.match(content);
     if (match.hasMatch()) {
         QString result = content;
-        return result.replace(match.captured(0), replacement);
+        return result.replace(match.capturedStart(0), match.capturedLength(0), replacement);
     } else {
         QRegularExpression animMatch(QStringLiteral("(animations\\s*\\{)"));
         auto matchAnim = animMatch.match(content);
@@ -589,6 +589,36 @@ void Compositor::load() {
     auto resizeSpring = getSpringParams(animContent, QStringLiteral("window-resize"));
     setResizeDamping(resizeSpring.first);
     setResizeStiffness(resizeSpring.second);
+
+    auto horizSpring = getSpringParams(animContent, QStringLiteral("horizontal-view-movement"));
+    setHorizontalViewDamping(horizSpring.first);
+    setHorizontalViewStiffness(horizSpring.second);
+
+    auto winMoveSpring = getSpringParams(animContent, QStringLiteral("window-movement"));
+    setWindowMovementDamping(winMoveSpring.first);
+    setWindowMovementStiffness(winMoveSpring.second);
+
+    auto overviewSpring = getSpringParams(animContent, QStringLiteral("overview-open-close"));
+    setOverviewDamping(overviewSpring.first);
+    setOverviewStiffness(overviewSpring.second);
+
+    if (m_ws_damping < 0.89 && m_horizontal_view_damping < 0.89) {
+        m_active_animation_preset = QStringLiteral("punchy");
+        qreal t = qBound(0.0, (0.88 - m_ws_damping) / 0.28, 1.0);
+        m_punchy_intensity = qBound(1, int(std::round(1.0 + t * 9.0)), 10);
+    } else if (m_ws_stiffness >= 450.0 && m_ws_damping >= 0.98) {
+        m_active_animation_preset = QStringLiteral("speed");
+        qreal t = qBound(0.0, (m_ws_stiffness - 450.0) / 500.0, 1.0);
+        m_speed_intensity = qBound(1, int(std::round(1.0 + t * 9.0)), 10);
+    } else if (m_ws_stiffness <= 420.0) {
+        m_active_animation_preset = QStringLiteral("smooth");
+        qreal t = qBound(0.0, (380.0 - m_ws_stiffness) / 260.0, 1.0);
+        m_smooth_intensity = qBound(1, int(std::round(1.0 + std::pow(t, 1.25) * 9.0)), 10);
+    } else {
+        m_active_animation_preset = QStringLiteral("custom");
+    }
+    emit activeAnimationPresetChanged();
+    emit activePresetIntensityChanged();
 
     // CSD & Blur & Transparency Load
     setPreferNoCsd(getBoolFlag(configKdlContent, QStringLiteral("prefer-no-csd")));
@@ -860,6 +890,21 @@ void Compositor::saveValue(const QString& key, const QVariant& value) {
         else setResizeStiffness(value.toDouble());
         animContent = setSpringParams(animContent, QStringLiteral("window-resize"), m_resize_damping, m_resize_stiffness);
         changedAnim = true;
+    } else if (key == QStringLiteral("horizontal_view_damping") || key == QStringLiteral("horizontal_view_stiffness")) {
+        if (key == QStringLiteral("horizontal_view_damping")) setHorizontalViewDamping(value.toDouble());
+        else setHorizontalViewStiffness(value.toDouble());
+        animContent = setSpringParams(animContent, QStringLiteral("horizontal-view-movement"), m_horizontal_view_damping, m_horizontal_view_stiffness);
+        changedAnim = true;
+    } else if (key == QStringLiteral("window_movement_damping") || key == QStringLiteral("window_movement_stiffness")) {
+        if (key == QStringLiteral("window_movement_damping")) setWindowMovementDamping(value.toDouble());
+        else setWindowMovementStiffness(value.toDouble());
+        animContent = setSpringParams(animContent, QStringLiteral("window-movement"), m_window_movement_damping, m_window_movement_stiffness);
+        changedAnim = true;
+    } else if (key == QStringLiteral("overview_damping") || key == QStringLiteral("overview_stiffness")) {
+        if (key == QStringLiteral("overview_damping")) setOverviewDamping(value.toDouble());
+        else setOverviewStiffness(value.toDouble());
+        animContent = setSpringParams(animContent, QStringLiteral("overview-open-close"), m_overview_damping, m_overview_stiffness);
+        changedAnim = true;
     }
 
     // New settings
@@ -942,11 +987,119 @@ void Compositor::saveValue(const QString& key, const QVariant& value) {
         writeFileContent(QStringLiteral("30-window-rules.kdl"), windowRulesContent);
     }
     if (changedAnim) {
+        setActiveAnimationPreset(QStringLiteral("custom"));
         writeFileContent(QStringLiteral("60-animations.kdl"), animContent);
     }
     if (changedLayerRules) {
         writeFileContent(QStringLiteral("80-layer-rules.kdl"), layerRulesContent);
     }
+}
+
+void Compositor::setPresetIntensity(int intensity) {
+    setActivePresetIntensity(intensity);
+}
+
+void Compositor::applyAnimationPreset(const QString& name, int intensity) {
+    QString presetKey = name.toLower();
+    if (presetKey == QStringLiteral("cinematic") || presetKey == QStringLiteral("smooth")) {
+        presetKey = QStringLiteral("smooth");
+    } else if (presetKey == QStringLiteral("snappy") || presetKey == QStringLiteral("speed")) {
+        presetKey = QStringLiteral("speed");
+    } else if (presetKey == QStringLiteral("bouncy") || presetKey == QStringLiteral("punchy")) {
+        presetKey = QStringLiteral("punchy");
+    } else {
+        presetKey = QStringLiteral("smooth");
+    }
+
+    int intensityVal = intensity;
+    if (intensityVal < 1 || intensityVal > 10) {
+        if (presetKey == QStringLiteral("speed")) intensityVal = m_speed_intensity;
+        else if (presetKey == QStringLiteral("punchy")) intensityVal = m_punchy_intensity;
+        else intensityVal = m_smooth_intensity;
+    } else {
+        if (presetKey == QStringLiteral("speed")) m_speed_intensity = intensityVal;
+        else if (presetKey == QStringLiteral("punchy")) m_punchy_intensity = intensityVal;
+        else m_smooth_intensity = intensityVal;
+    }
+
+    setActiveAnimationPreset(presetKey);
+    emit activePresetIntensityChanged();
+
+    qreal t = (qBound(1, intensityVal, 10) - 1.0) / 9.0;
+    qDebug() << "[Compositor] Applying animation preset:" << presetKey << "intensity:" << intensityVal << "t:" << t;
+
+    qreal wsD, wsS, horizD, horizS, winMoveD, winMoveS, openD, openS, closeD, closeS, resizeD, resizeS, overD, overS;
+    qreal notifD, notifS, ssD, ssS, recentD, recentS, exitD, exitS;
+
+    if (presetKey == QStringLiteral("speed")) {
+        // High speed / clean zero-overshoot snap (critically damped, but humanly perceptible & smooth)
+        // Level 1 = calm standard (stiffness 450, ~280ms) -> Level 10 = razor snap (stiffness 950, ~180ms)
+        wsD = 1.0; wsS = 450.0 + t * 500.0;
+        horizD = 1.0; horizS = 430.0 + t * 470.0;
+        winMoveD = 1.0; winMoveS = 430.0 + t * 470.0;
+        openD = 1.0; openS = 460.0 + t * 490.0;
+        closeD = 1.0; closeS = 500.0 + t * 500.0;
+        resizeD = 1.0; resizeS = 430.0 + t * 470.0;
+        overD = 1.0; overS = 430.0 + t * 470.0;
+        notifD = 1.0; notifS = 450.0 + t * 500.0;
+        ssD = 1.0; ssS = 450.0 + t * 500.0;
+        recentD = 1.0; recentS = 480.0 + t * 470.0;
+        exitD = 1.0; exitS = 450.0 + t * 500.0;
+    } else if (presetKey == QStringLiteral("punchy")) {
+        // Tactile Spring Physics / Rich Elastic Rebound
+        // Slower, weighty spring so the user can enjoy the physical elastic bounce
+        // Level 1 = gentle cushion (stiffness 320, damping 0.88) -> Level 10 = deep playful rebound (stiffness 160, damping 0.60)
+        wsD = 0.88 - t * 0.28; wsS = 320.0 - t * 160.0;
+        horizD = 0.86 - t * 0.28; horizS = 300.0 - t * 150.0;
+        winMoveD = 0.86 - t * 0.28; winMoveS = 300.0 - t * 150.0;
+        openD = 0.85 - t * 0.28; openS = 320.0 - t * 160.0;
+        closeD = 0.94 - t * 0.20; closeS = 360.0 - t * 160.0;
+        resizeD = 0.86 - t * 0.28; resizeS = 300.0 - t * 150.0;
+        overD = 0.86 - t * 0.28; overS = 300.0 - t * 150.0;
+        notifD = 0.85 - t * 0.25; notifS = 300.0 - t * 150.0;
+        ssD = 0.85 - t * 0.25; ssS = 300.0 - t * 150.0;
+        recentD = 0.92 - t * 0.22; recentS = 340.0 - t * 160.0;
+        exitD = 0.85 - t * 0.25; exitS = 300.0 - t * 150.0;
+    } else { // "smooth"
+        // Smooth / Luxurious fluid glide with soft organic deceleration
+        // Lower stiffness (380 -> 120) delivers authentic 450ms-680ms luxury transitions
+        // Damping (0.94 -> 0.90) provides a soft deceleration cushion, eliminating "stucky" asymptotic freeze
+        qreal curve = std::pow(t, 0.75);
+        wsD = 0.94 - t * 0.04; wsS = 380.0 - curve * 260.0;
+        horizD = 0.94 - t * 0.04; horizS = 360.0 - curve * 245.0;
+        winMoveD = 0.94 - t * 0.04; winMoveS = 360.0 - curve * 245.0;
+        openD = 0.94 - t * 0.04; openS = 380.0 - curve * 250.0;
+        closeD = 0.96 - t * 0.04; closeS = 420.0 - curve * 270.0;
+        resizeD = 0.94 - t * 0.04; resizeS = 360.0 - curve * 245.0;
+        overD = 0.94 - t * 0.04; overS = 360.0 - curve * 245.0;
+        notifD = 0.94 - t * 0.04; notifS = 380.0 - curve * 250.0;
+        ssD = 0.94 - t * 0.04; ssS = 380.0 - curve * 250.0;
+        recentD = 0.96 - t * 0.04; recentS = 400.0 - curve * 260.0;
+        exitD = 0.94 - t * 0.04; exitS = 380.0 - curve * 250.0;
+    }
+
+    setWsDamping(wsD); setWsStiffness(wsS);
+    setHorizontalViewDamping(horizD); setHorizontalViewStiffness(horizS);
+    setWindowMovementDamping(winMoveD); setWindowMovementStiffness(winMoveS);
+    setWinOpenDamping(openD); setWinOpenStiffness(openS);
+    setWinCloseDamping(closeD); setWinCloseStiffness(closeS);
+    setResizeDamping(resizeD); setResizeStiffness(resizeS);
+    setOverviewDamping(overD); setOverviewStiffness(overS);
+
+    QString animContent = getFileContent(QStringLiteral("60-animations.kdl"));
+    animContent = setSpringParams(animContent, QStringLiteral("workspace-switch"), wsD, wsS);
+    animContent = setSpringParams(animContent, QStringLiteral("horizontal-view-movement"), horizD, horizS);
+    animContent = setSpringParams(animContent, QStringLiteral("window-movement"), winMoveD, winMoveS);
+    animContent = setSpringParams(animContent, QStringLiteral("window-open"), openD, openS);
+    animContent = setSpringParams(animContent, QStringLiteral("window-close"), closeD, closeS);
+    animContent = setSpringParams(animContent, QStringLiteral("window-resize"), resizeD, resizeS);
+    animContent = setSpringParams(animContent, QStringLiteral("overview-open-close"), overD, overS);
+    animContent = setSpringParams(animContent, QStringLiteral("config-notification-open-close"), notifD, notifS);
+    animContent = setSpringParams(animContent, QStringLiteral("screenshot-ui-open"), ssD, ssS);
+    animContent = setSpringParams(animContent, QStringLiteral("recent-windows-close"), recentD, recentS);
+    animContent = setSpringParams(animContent, QStringLiteral("exit-confirmation-open-close"), exitD, exitS);
+
+    writeFileContent(QStringLiteral("60-animations.kdl"), animContent);
 }
 
 } // namespace nilastia::services

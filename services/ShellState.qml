@@ -8,6 +8,14 @@ import qs.services
 
 Singleton {
     property ShellRoot shellRoot
+    property alias visualiserStyle: visualiserProps.style
+
+    PersistentProperties {
+        id: visualiserProps
+
+        reloadableId: "visualiser-style"
+        property int style: 0
+    }
 
     function anySidebarOpen(): bool {
         return states.instances.some(s => s.sidebar);

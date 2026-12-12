@@ -52,35 +52,29 @@ void main() {
     }
 
     float u = -d;
-    float maxReach = max(shadowSoftness, contactSize) + 12.0;
-    if (u >= maxReach) {
+    float reach = max(shadowSoftness * 2.2, contactSize * 2.0) + 8.0;
+    if (u >= reach) {
         fragColor = vec4(0.0);
         return;
     }
 
-    // Tight contact shadow: quartic falloff (0..contactSize px)
-    float cT = clamp(u / max(contactSize, 1.0), 0.0, 1.0);
-    float cFalloff = 1.0 - cT * cT;
-    float contact = cFalloff * cFalloff;
+    // Smooth exponential ambient diffusion + soft contact crevice (no stepped ring)
+    float ambient = exp(-u / max(shadowSoftness * 0.48, 2.0));
+    float contact = exp(-u / max(contactSize * 0.55, 1.0));
+    float edgeFade = 1.0 - smoothstep(reach * 0.65, reach, u);
 
-    // Ambient diffuse shadow: smooth bell curve (0..shadowSoftness px)
-    float aT = clamp(u / max(shadowSoftness, 1.0), 0.0, 1.0);
-    float aFalloff = 1.0 - aT * aT;
-    float ambient = aFalloff * aFalloff;
-
-    // Combine contact occlusion and ambient diffusion
-    float shadowIntensity = clamp(contact * 0.60 + ambient * 0.40, 0.0, 1.0);
-    float shadowAlpha = shadowIntensity * shadowColor.a * shadowOpacity * qt_Opacity;
+    float shadowIntensity = clamp((ambient * 0.65 + contact * 0.35) * edgeFade, 0.0, 1.0);
+    float shadowAlpha = shadowIntensity * shadowColor.a * shadowOpacity * 0.72 * qt_Opacity;
     vec3 color = shadowColor.rgb;
     float outAlpha = shadowAlpha;
 
-    // 1px micro-chamfer specular highlight lip along the inner rim
-    if (chamferEnabled > 0.5 && u <= 2.2) {
+    // Subtle 1px micro-chamfer specular highlight lip along the inner rim
+    if (chamferEnabled > 0.5 && u <= 2.0) {
         float c = 1.0 - abs(u - 0.6) / 0.8;
         float chamfer = clamp(c, 0.0, 1.0);
         chamfer = chamfer * chamfer;
 
-        float hAlpha = chamfer * highlightColor.a * shadowOpacity * qt_Opacity;
+        float hAlpha = chamfer * highlightColor.a * shadowOpacity * 0.35 * qt_Opacity;
         color = mix(color, highlightColor.rgb, hAlpha / max(outAlpha + hAlpha, 0.001));
         outAlpha = max(outAlpha, hAlpha);
     }

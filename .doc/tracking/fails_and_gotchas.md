@@ -101,6 +101,9 @@ This document lists critical technical constraints, lessons learned, and histori
         ```
 2.  **C++ Shape Tracker Visibility Filters:**
     *   The C++ `BlobShape` tracker loop (in `blobshape.cpp`) must explicitly check and skip shapes that are not visible or fully transparent (`!other->isVisible() || other->opacity() <= 0.0`) to avoid passing their geometry/SDF fields to the fragment shader.
+3.  **BlobShape Visibility Invalidation:**
+    *   When a panel finishes closing and `panel.visible` flips to `false`, `BlobShape` must listen to `visibleChanged` and `ItemVisibleHasChanged` to call `m_group->markShapeDirty(this)`. Without this notification, `BlobInvertedRect` retains the cached shape geometry from the previous frame, leaving a frozen metaball dent in the screen border until another shape triggers a polish.
+    *   Never hook continuous signals like `opacityChanged` to reset `m_pendingDx` and `m_pendingDy`, as clearing sub-pixel accumulators on every frame disrupts geometry tracking and causes animation jitter.
 
 ---
 
@@ -633,7 +636,16 @@ This document lists critical technical constraints, lessons learned, and histori
 
 ### 10. Tesseract CLI Options Order & Configfile Position
 * **The Issue:** In Tesseract CLI syntax, options (`-l`, `--oem`, `--psm`) must strictly precede any output configfile (`tsv`). Passing `tsv` before `--oem` or `--psm` causes Tesseract to misparse arguments or treat flags as input files, resulting in silent syntax failures and 0 detected words.
-* **Critical Constraint:** Always place `tsv` as the very last argument: `["tesseract", image_path, "stdout", "-l", lang_arg, "--oem", "1", "--psm", "3", "tsv"]`.
+* **Critical Constraint:** Always place `tsv` as the very last argument: `["tesseract", image_path, "stdout", "-l", lang_arg, "--oem", "1", "--psm", "6", "tsv"]`.
+
+### 10.1 Full-Screen Multi-Language OCR vs Crop-Only ROI OCR
+* **The Issue:** Running Tesseract across an entire 1080p desktop with 10+ languages (`eng+spa+fra+deu+jpn+tam+hin+chi_sim+kor+rus+ara+ita`) evaluates multi-script LSTM neural models on the entire frame, locking the CPU and taking 4.5–6.0 seconds.
+* **Critical Constraint:** Never run OCR on the full display screenshot. Crop strictly to the user's circled or dragged rectangle (ROI) in memory using PIL (~30ms) before passing to Tesseract (`--psm 6 tsv`). Because user ROIs are small (e.g. 300x150 px), Tesseract OCR completes in 160–180ms, delivering instant Google Lens speeds without freezing the desktop shell.
+* **Coordinate Remapping:** Words parsed from TSV have coordinates relative to the crop `(0, 0, w, h)`. In QML, mapping back to screen space is simply `screenX = crop.x + word.x`, `screenY = crop.y + word.y`.
+
+### 10.2 Wayland `wl-copy` Text Argument vs Stdin Pipe
+* **The Issue:** Spawning `wl-copy` via Python subprocess piping text into `stdin` can result in empty clipboard buffers or `wl-paste: Nothing is copied` if the pipe terminates before the Wayland compositor captures the data source.
+* **Critical Constraint:** Pass the text string directly as a command-line argument: `subprocess.run(["wl-copy", text], check=True)`. This allows `wl-copy` to fork into background daemon mode cleanly.
 
 ### 11. UEFI NVRAM Bootloader Aliasing (rEFInd Masquerade)
 * **The Issue:** When rEFInd is installed alongside Windows, some installers create or rename the NVRAM entry to `"Windows Boot Manager"` (`\EFI\refind\refind_x64.efi`) to prevent aggressive UEFI firmware from bypassing Linux. In BIOS setup, this presents as two duplicate "Windows Boot Manager" entries with no visible CachyOS or GRUB entry.
@@ -1467,6 +1479,107 @@ This document lists critical technical constraints, lessons learned, and histori
    * Evaluate subregions (`dashBg`, `launcherBg`, `utilsBg`, etc.) to `width: 0` and `height: 0` when `!shellBlurActive` or during sliding motion (`offsetScale >= 0.05`).
 3. **Gate All Panel Shadows to Rest State (`offsetScale < 0.05`):**
    * All `PanelShadow` instances must require `offsetScale < 0.05` and include `Behavior on opacity { Anim {} }`. Shadows must remain dormant during animation and smoothly fade in only when the drawer is fully seated.
+
+---
+
+## Desktop Cutout Clamped Thickness & Edge Pass-Through
+
+### The Issue
+1. **`clampedThickness` Forcing Margins:** `BorderConfig::clampedThickness()` previously had `std::max(minThickness(), m_thickness)` where `minThickness()` returned 2. When disabling the desktop cutout, `Regions.qml` and `Exclusions.qml` reading `clampedThickness` or `thickness` would always enforce a 2px margin, preventing full edge-to-edge window placement and clipping mouse inputs near physical display edges.
+2. **Inverted Rect Visibility in Blob Group:** `BlobGroup` stores `m_invertedRect` when `BlobInvertedRect` registers. If `BlobInvertedRect` has its visibility bound to false, other sibling shapes in the group would still consider `m_invertedRect` active unless explicitly checked via `inv->isVisible()`, causing edge shapes to calculate SDF inner border cutouts against an invisible frame.
+
+### Critical Constraints
+1. **Zero Thickness When Disabled:**
+   * `clampedThickness()` in `BorderConfig` must check `if (!m_enabled) return 0;` so exclusion margins, input masks, and visual offsets evaluate to exact zero.
+2. **Check Item Visibility in Blob Shapes:**
+   * In `BlobShape::prepareGroup()`, guard inverted rect processing with `if (inv && inv->isVisible())`.
+   * In `ContentWindow.qml`, gate `BlobInvertedRect` visibility with `root.borderThickness > 0 || root.borderRounding > 0 || bar.implicitWidth > 0`.
+
+---
+
+## 🖱️ Zero-Cutout Panel Input Mask Collapse on Non-Empty Workspaces
+
+### The Issue
+* When the desktop cutout is disabled (`border.enabled = false`), `borderThickness` evaluates to `0`.
+* In `ContentWindow.qml`, `dragMaskPadding` evaluates to up to 30px on empty workspaces, but explicitly drops to `0` when `activeWorkspace.windows > 0` to let windows receive edge clicks.
+* In `Regions.qml`, child regions for closed panels calculated `height: panel ? (panel.offsetScale < 1 ? panel.height + root.borderThickness : root.borderThickness) : 0`.
+* With `root.borderThickness == 0`, closed panels collapsed to `height: 0` (or `width: 0`), leaving a 0px interactive mask at the physical screen edge. Every mouse click passed through to the window underneath, breaking click-to-open and hover-to-open triggers on non-empty workspaces.
+
+### Critical Constraints
+1. **Preserve Dedicated Edge Trigger Masks for Interactive Panels:**
+   * In `Regions.qml`, when a panel is closed but enabled with `revealMode == "click"` or `"hover"` and `borderThickness == 0`, provide an unrounded 4px trigger strip bounded strictly by the panel's width/height:
+     ```qml
+     function panelTriggerHeight(panel, cfg) {
+         if (!panel) return 0;
+         if (panel.offsetScale < 1)
+             return panel.height + root.borderThickness;
+         if (isTriggerable(cfg))
+             return Math.max(root.borderThickness, root.edgeTriggerSize);
+         return root.borderThickness;
+     }
+     ```
+2. **Zero-Radius on Closed Trigger Strips:**
+   * `R` must only apply corner rounding when open (`radius: panel && panel.offsetScale < 1 ? Tokens.rounding.extraLarge : 0`), preventing large rounding radii (e.g. 25px) from eliminating thin edge hitboxes.
+3. **Align Interactions Hit Testing:**
+   * `Interactions.qml` `inTopPanel`, `inBottomPanel`, and `inRightPanel` must check `Math.max(4, root.borderThickness + panelHeight)` to ensure physical click events fall within the trigger evaluation window.
+
+---
+
+## 🎚️ `StyledSlider` Normalized Interaction Trap & Mouse Grab Conflicts
+
+### The Issue
+1. **Normalized Float Signal (`interaction(pos)` in `[0.0, 1.0]`):**
+   * In `StyledSlider.qml`, the slider internal `posBinding` clamps `mouse.pressStartPos + mouse.dragMovement` strictly between `0` and `1`.
+   * The `signal interaction(v: real)` always emits `v` as a normalized real in `[0.0, 1.0]`, regardless of whether `from` and `to` properties are defined.
+   * If a consumer sets `from: 1`, `to: 10`, `value: 6` and binds `onInteraction: v => setLevel(Math.round(v))`, `Math.round(v)` evaluates to `0` or `1`. On the very first mouse drag or touch pixel, `setLevel(1)` or `(0)` is invoked, collapsing `value` to `1` and trapping the slider handle permanently at minimum value.
+2. **Nested `MouseArea` Event Grabs:**
+   * Wrapping a `StyledSlider` in a parent `CustomMouseArea` without passing mouse buttons causes hit testing collisions. If a mouse click lands outside the slider handle's immediate implicit height, the parent `CustomMouseArea` captures the mouse press and swallows drag events, preventing `StyledSlider` from sliding.
+3. **Missing `Colours` Import in Nexus Sub-Pages:**
+   * Referencing `Colours.palette.*` in sub-pages without `import qs.services` causes runtime `ReferenceError: Colours is not defined`, breaking font color bindings and layout evaluation.
+
+### Critical Constraints
+1. **Always Normalize `StyledSlider` Value and Interaction:**
+   * Leave `StyledSlider` on its native `0.0` to `1.0` range.
+   * Map domain values to `[0.0, 1.0]` for `value`, and map `v` back to domain values in `onInteraction`:
+     ```qml
+     StyledSlider {
+         Layout.fillWidth: true
+         implicitHeight: parent.implicitHeight
+         value: (Compositor.active_preset_intensity - 1) / 9.0
+         onInteraction: v => {
+             const lvl = Math.round(1 + Math.max(0, Math.min(1, v)) * 9);
+             Compositor.setPresetIntensity(lvl);
+         }
+     }
+     ```
+2. **Use Non-Blocking `WheelHandler` for Scroll Increments:**
+   * Rather than wrapping sliders in a blocking `CustomMouseArea`, place a `WheelHandler` on the container `Item`. `WheelHandler` reacts exclusively to scroll wheels without intercepting or blocking pointer presses and drag gestures.
+3. **Always Include `import qs.services`:**
+   * Every QML page or component utilizing `Colours` must explicitly import `qs.services`.
+
+---
+
+## 🌀 Niri Spring Physics Settling Time & Asymptotic Freeze Trap
+
+### The Issue
+1. **High Stiffness Duration Compression ($k \ge 450$):**
+   * In Niri spring animations, settling time is dictated by natural frequency $\omega_n = \sqrt{k}$.
+   * At $k \ge 450$ with $\zeta = 1.00$, the settling time $t_{95\%} \approx 4.74 / \omega_n$ completes in under 220ms. Across a full 1080p display, completing workspace and horizontal column shifts in 220ms feels stiff, abrupt, and rushed rather than smooth and cinematic.
+2. **Critically Damped Asymptotic Freeze ("Stucky" Snap):**
+   * Setting damping ratio to exactly $\zeta = 1.00$ (critically damped) causes displacement to decay exponentially ($e^{-\omega_n t}$).
+   * Over the final 10–15 pixels, velocity drops near zero while the spring crawls asymptotically. When remaining displacement hits `epsilon = 0.0001`, Niri terminates physics and snaps to the resting pixel. The eye perceives this as the window wading through molasses and abruptly freezing ("getting stuck").
+3. **High-Stiffness Springs on Window Lifecycle:**
+   * Window open/close transitions lack physical gesture momentum. Using high-stiffness springs ($k \ge 500$) causes windows to shoot open with violent initial acceleration and instantly stick at window boundaries, creating a harsh pop-in rather than an organic fade/scale.
+
+### Critical Constraints
+1. **Target $k \approx 110\text{–}380$ for Authentic 450ms–680ms Glides:**
+   * For the "Smooth" motion profile, keep stiffness between $k = 110$ (ultra-deep luxury glide, ~680ms) and $k = 380$ (responsive smooth glide, ~340ms).
+2. **Soften Damping Ratio ($\zeta = 0.90\text{–}0.94$):**
+   * Slightly softening damping to $\zeta \approx 0.90\text{–}0.94$ provides a subtle deceleration cushion. This eliminates the asymptotic flat freeze, allowing the animation to float naturally into its final position without hard-snapping against epsilon.
+3. **Synchronize Related Camera & Window Movement Targets:**
+   * Keep `horizontal-view-movement`, `window-movement`, and `window-resize` on identical parameters to prevent multi-window camera shifts from desyncing or hitching during layout reorganizations.
+
+
 
 
 

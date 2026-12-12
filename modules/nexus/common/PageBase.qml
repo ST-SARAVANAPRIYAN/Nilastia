@@ -81,4 +81,52 @@ Item {
             onTapped: flickable.focus = true
         }
     }
+
+    function findTargetItem(item: Item, query: string): Item {
+        if (!item || !item.visible)
+            return null;
+        const t = (item.text !== undefined ? String(item.text) : "") + " " + (item.label !== undefined ? String(item.label) : "");
+        if (t.toLowerCase().indexOf(query) !== -1)
+            return item;
+        const kids = item.children;
+        for (let i = 0; i < kids.length; i++) {
+            const found = findTargetItem(kids[i], query);
+            if (found)
+                return found;
+        }
+        return null;
+    }
+
+    function scrollToPendingTarget(): void {
+        if (!root.nState || root.nState.pendingScrollTarget === "" || !root.contentChild)
+            return;
+        const q = root.nState.pendingScrollTarget.toLowerCase();
+        const found = findTargetItem(root.contentChild, q);
+        if (found) {
+            const pos = found.mapToItem(flickable.contentItem, 0, 0).y;
+            const maxY = Math.max(0, flickable.contentHeight - flickable.height);
+            flickable.contentY = Math.max(0, Math.min(maxY, pos - 48));
+            root.nState.pendingScrollTarget = "";
+        }
+    }
+
+    Timer {
+        id: scrollTimer
+
+        interval: 160
+        repeat: false
+        onTriggered: root.scrollToPendingTarget()
+    }
+
+    Connections {
+        target: root.nState
+        function onScrollRequested(): void {
+            scrollTimer.restart();
+        }
+    }
+
+    Component.onCompleted: {
+        if (root.nState && root.nState.pendingScrollTarget !== "")
+            scrollTimer.restart();
+    }
 }

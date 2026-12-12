@@ -38,9 +38,13 @@ ColumnLayout {
             property: "searchOpen"
             value: searchField.text.length > 0
         }
+        Keys.onReturnPressed: navLocations.selectFirst()
+        Keys.onEnterPressed: navLocations.selectFirst()
     }
 
     NavLocations {
+        id: navLocations
+
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.topMargin: -topMargin

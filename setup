@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CMD="${1:-install}"
+if [ "$#" -gt 0 ]; then
+    shift
+fi
+
+ensure_bootstrap_tools() {
+    local missing=()
+    for tool in python3 git cmake; do
+        if ! command -v "$tool" >/dev/null 2>&1; then
+            missing+=("$tool")
+        fi
+    done
+
+    if [ "${#missing[@]}" -eq 0 ]; then
+        return 0
+    fi
+
+    echo "Bootstrapping minimal tools (${missing[*]})..."
+    if command -v pacman >/dev/null 2>&1; then
+        sudo pacman -S --needed --noconfirm python git cmake base-devel
+    elif command -v dnf >/dev/null 2>&1; then
+        sudo dnf install -y python3 git cmake gcc-c++
+    else
+        echo "Error: Please install ${missing[*]} using your system package manager and re-run ./setup"
+        exit 1
+    fi
+}
+
+case "$CMD" in
+    install|update|doctor|tui)
+        ensure_bootstrap_tools
+        exec "$SCRIPT_DIR/bin/nilastia" "$CMD" "$@"
+        ;;
+    -h|--help|help)
+        cat <<'EOF'
+Nilastia Setup & Lifecycle Manager (iNiR-style)
+
+Usage:
+  ./setup install [options]   Launch interactive TUI installer (default)
+  ./setup update  [options]   Launch interactive TUI updater & Qt/QML rebuilder
+  ./setup doctor              Run system health diagnostics
+  ./setup tui                 Open Nilastia terminal control dashboard
+
+Common flags:
+  --noconfirm                 Run headless with defaults (no TUI prompts)
+  --no-tui                    Use plain scrolling logs instead of fullscreen TUI
+  --skip-packages             Skip OS package installation (build & deploy only)
+  --aur-helper {paru,yay}     Force a specific AUR helper on Arch
+EOF
+        ;;
+    *)
+        echo "Unknown subcommand: $CMD (try: ./setup --help)"
+        exit 1
+        ;;
+esac

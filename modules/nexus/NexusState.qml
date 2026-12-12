@@ -9,6 +9,9 @@ QtObject {
     property int currentPageIdx
     property list<int> subPageIdxStack
     property bool searchOpen
+    property string pendingScrollTarget: ""
+
+    signal scrollRequested
 
     property string selectedWallpaperCategory
     property BluetoothDevice selectedBtDevice
@@ -31,6 +34,25 @@ QtObject {
     function closeSubPage(): void {
         subPageClosed();
         subPageIdxStack.pop();
+    }
+
+    function navigateTo(pageIdx: int, subPageIdx: int, scrollTarget: string): void {
+        pendingScrollTarget = scrollTarget || "";
+        if (currentPageIdx !== pageIdx) {
+            currentPageIdx = pageIdx;
+            if (subPageIdx > 0) {
+                Qt.callLater(() => openSubPage(subPageIdx));
+            }
+        } else {
+            while (subPageIdxStack.length > 0) {
+                closeSubPage();
+            }
+            if (subPageIdx > 0) {
+                openSubPage(subPageIdx);
+            } else if (pendingScrollTarget !== "") {
+                scrollRequested();
+            }
+        }
     }
 
     onCurrentPageIdxChanged: subPageIdxStack.length = 0

@@ -52,6 +52,11 @@ PageBase {
         MenuItem { text: qsTr("Never"); property int value: 0 }
     ]
 
+    readonly property list<MenuItem> visualiserStylesList: [
+        MenuItem { text: qsTr("Gradient Bars"); property int value: 0 },
+        MenuItem { text: qsTr("Mirror Wave"); property int value: 1 }
+    ]
+
     function getTimeoutItem(list, val) {
         for (let i = 0; i < list.length; i++) {
             if (list[i].value === val) return list[i];
@@ -724,11 +729,23 @@ PageBase {
         }
 
         ToggleRow {
-            last: true
+            last: !Config.background.visualiser.enabled
             text: qsTr("Audio visualiser")
             subtext: qsTr("Show an interactive audio visualiser on the desktop background")
             checked: Config.background.visualiser.enabled
             onToggled: GlobalConfig.background.visualiser.enabled = checked
+        }
+
+        SelectRow {
+            last: true
+            visible: Config.background.visualiser.enabled
+            label: qsTr("Visualiser style")
+            subtext: qsTr("Choose shader style for the desktop audio visualiser")
+            menuItems: root.visualiserStylesList
+            active: root.getTimeoutItem(root.visualiserStylesList, ShellState.visualiserStyle)
+            onSelected: item => {
+                ShellState.visualiserStyle = item.value;
+            }
         }
 
         SectionHeader {

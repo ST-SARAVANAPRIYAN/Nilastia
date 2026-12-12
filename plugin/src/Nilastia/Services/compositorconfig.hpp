@@ -68,6 +68,18 @@ class Compositor : public QObject {
     Q_PROPERTY(qreal resize_damping READ resizeDamping WRITE setResizeDamping NOTIFY resizeDampingChanged)
     Q_PROPERTY(qreal resize_stiffness READ resizeStiffness WRITE setResizeStiffness NOTIFY resizeStiffnessChanged)
 
+    Q_PROPERTY(qreal horizontal_view_damping READ horizontalViewDamping WRITE setHorizontalViewDamping NOTIFY horizontalViewDampingChanged)
+    Q_PROPERTY(qreal horizontal_view_stiffness READ horizontalViewStiffness WRITE setHorizontalViewStiffness NOTIFY horizontalViewStiffnessChanged)
+    Q_PROPERTY(qreal window_movement_damping READ windowMovementDamping WRITE setWindowMovementDamping NOTIFY windowMovementDampingChanged)
+    Q_PROPERTY(qreal window_movement_stiffness READ windowMovementStiffness WRITE setWindowMovementStiffness NOTIFY windowMovementStiffnessChanged)
+    Q_PROPERTY(qreal overview_damping READ overviewDamping WRITE setOverviewDamping NOTIFY overviewDampingChanged)
+    Q_PROPERTY(qreal overview_stiffness READ overviewStiffness WRITE setOverviewStiffness NOTIFY overviewStiffnessChanged)
+    Q_PROPERTY(QString active_animation_preset READ activeAnimationPreset NOTIFY activeAnimationPresetChanged)
+    Q_PROPERTY(int active_preset_intensity READ activePresetIntensity WRITE setActivePresetIntensity NOTIFY activePresetIntensityChanged)
+    Q_PROPERTY(int smooth_intensity READ smoothIntensity WRITE setSmoothIntensity NOTIFY smoothIntensityChanged)
+    Q_PROPERTY(int speed_intensity READ speedIntensity WRITE setSpeedIntensity NOTIFY speedIntensityChanged)
+    Q_PROPERTY(int punchy_intensity READ punchyIntensity WRITE setPunchyIntensity NOTIFY punchyIntensityChanged)
+
     // New properties (Blur & Transparency & CSD)
     Q_PROPERTY(bool prefer_no_csd READ preferNoCsd WRITE setPreferNoCsd NOTIFY preferNoCsdChanged)
     Q_PROPERTY(int blur_passes READ blurPasses WRITE setBlurPasses NOTIFY blurPassesChanged)
@@ -218,6 +230,94 @@ public:
     qreal resizeStiffness() const { return m_resize_stiffness; }
     void setResizeStiffness(qreal v) { if (m_resize_stiffness != v) { m_resize_stiffness = v; emit resizeStiffnessChanged(); } }
 
+    qreal horizontalViewDamping() const { return m_horizontal_view_damping; }
+    void setHorizontalViewDamping(qreal v) { if (m_horizontal_view_damping != v) { m_horizontal_view_damping = v; emit horizontalViewDampingChanged(); } }
+
+    qreal horizontalViewStiffness() const { return m_horizontal_view_stiffness; }
+    void setHorizontalViewStiffness(qreal v) { if (m_horizontal_view_stiffness != v) { m_horizontal_view_stiffness = v; emit horizontalViewStiffnessChanged(); } }
+
+    qreal windowMovementDamping() const { return m_window_movement_damping; }
+    void setWindowMovementDamping(qreal v) { if (m_window_movement_damping != v) { m_window_movement_damping = v; emit windowMovementDampingChanged(); } }
+
+    qreal windowMovementStiffness() const { return m_window_movement_stiffness; }
+    void setWindowMovementStiffness(qreal v) { if (m_window_movement_stiffness != v) { m_window_movement_stiffness = v; emit windowMovementStiffnessChanged(); } }
+
+    qreal overviewDamping() const { return m_overview_damping; }
+    void setOverviewDamping(qreal v) { if (m_overview_damping != v) { m_overview_damping = v; emit overviewDampingChanged(); } }
+
+    qreal overviewStiffness() const { return m_overview_stiffness; }
+    void setOverviewStiffness(qreal v) { if (m_overview_stiffness != v) { m_overview_stiffness = v; emit overviewStiffnessChanged(); } }
+
+    QString activeAnimationPreset() const { return m_active_animation_preset; }
+    void setActiveAnimationPreset(const QString& v) {
+        if (m_active_animation_preset != v) {
+            m_active_animation_preset = v;
+            emit activeAnimationPresetChanged();
+            emit activePresetIntensityChanged();
+        }
+    }
+
+    int smoothIntensity() const { return m_smooth_intensity; }
+    void setSmoothIntensity(int v) {
+        v = qBound(1, v, 10);
+        if (m_smooth_intensity != v) {
+            m_smooth_intensity = v;
+            emit smoothIntensityChanged();
+            if (m_active_animation_preset == QStringLiteral("smooth") || m_active_animation_preset == QStringLiteral("cinematic")) {
+                emit activePresetIntensityChanged();
+                applyAnimationPreset(QStringLiteral("smooth"), m_smooth_intensity);
+            }
+        }
+    }
+
+    int speedIntensity() const { return m_speed_intensity; }
+    void setSpeedIntensity(int v) {
+        v = qBound(1, v, 10);
+        if (m_speed_intensity != v) {
+            m_speed_intensity = v;
+            emit speedIntensityChanged();
+            if (m_active_animation_preset == QStringLiteral("speed") || m_active_animation_preset == QStringLiteral("snappy")) {
+                emit activePresetIntensityChanged();
+                applyAnimationPreset(QStringLiteral("speed"), m_speed_intensity);
+            }
+        }
+    }
+
+    int punchyIntensity() const { return m_punchy_intensity; }
+    void setPunchyIntensity(int v) {
+        v = qBound(1, v, 10);
+        if (m_punchy_intensity != v) {
+            m_punchy_intensity = v;
+            emit punchyIntensityChanged();
+            if (m_active_animation_preset == QStringLiteral("punchy") || m_active_animation_preset == QStringLiteral("bouncy")) {
+                emit activePresetIntensityChanged();
+                applyAnimationPreset(QStringLiteral("punchy"), m_punchy_intensity);
+            }
+        }
+    }
+
+    int activePresetIntensity() const {
+        if (m_active_animation_preset == QStringLiteral("speed") || m_active_animation_preset == QStringLiteral("snappy"))
+            return m_speed_intensity;
+        if (m_active_animation_preset == QStringLiteral("punchy") || m_active_animation_preset == QStringLiteral("bouncy"))
+            return m_punchy_intensity;
+        return m_smooth_intensity;
+    }
+
+    void setActivePresetIntensity(int v) {
+        v = qBound(1, v, 10);
+        if (m_active_animation_preset == QStringLiteral("speed") || m_active_animation_preset == QStringLiteral("snappy")) {
+            setSpeedIntensity(v);
+        } else if (m_active_animation_preset == QStringLiteral("punchy") || m_active_animation_preset == QStringLiteral("bouncy")) {
+            setPunchyIntensity(v);
+        } else {
+            setSmoothIntensity(v);
+        }
+    }
+
+    Q_INVOKABLE void applyAnimationPreset(const QString& name, int intensity = -1);
+    Q_INVOKABLE void setPresetIntensity(int intensity);
+
     // Getters and Setters for new properties
     bool preferNoCsd() const { return m_prefer_no_csd; }
     void setPreferNoCsd(bool v) { if (m_prefer_no_csd != v) { m_prefer_no_csd = v; emit preferNoCsdChanged(); } }
@@ -312,6 +412,17 @@ signals:
     void winCloseStiffnessChanged();
     void resizeDampingChanged();
     void resizeStiffnessChanged();
+    void horizontalViewDampingChanged();
+    void horizontalViewStiffnessChanged();
+    void windowMovementDampingChanged();
+    void windowMovementStiffnessChanged();
+    void overviewDampingChanged();
+    void overviewStiffnessChanged();
+    void activeAnimationPresetChanged();
+    void activePresetIntensityChanged();
+    void smoothIntensityChanged();
+    void speedIntensityChanged();
+    void punchyIntensityChanged();
 
     // New signals
     void preferNoCsdChanged();
@@ -366,14 +477,24 @@ private:
     bool m_cursor_hide_when_typing = true;
     bool m_animations_off = false;
     qreal m_animations_slowdown = 1.0;
-    qreal m_ws_damping = 0.98;
-    qreal m_ws_stiffness = 300;
-    qreal m_win_open_damping = 0.98;
-    qreal m_win_open_stiffness = 300;
-    qreal m_win_close_damping = 0.98;
-    qreal m_win_close_stiffness = 300;
-    qreal m_resize_damping = 0.98;
-    qreal m_resize_stiffness = 300;
+    qreal m_ws_damping = 0.92;
+    qreal m_ws_stiffness = 210;
+    qreal m_win_open_damping = 0.92;
+    qreal m_win_open_stiffness = 220;
+    qreal m_win_close_damping = 0.94;
+    qreal m_win_close_stiffness = 250;
+    qreal m_resize_damping = 0.92;
+    qreal m_resize_stiffness = 200;
+    qreal m_horizontal_view_damping = 0.92;
+    qreal m_horizontal_view_stiffness = 200;
+    qreal m_window_movement_damping = 0.92;
+    qreal m_window_movement_stiffness = 200;
+    qreal m_overview_damping = 0.92;
+    qreal m_overview_stiffness = 200;
+    QString m_active_animation_preset = QStringLiteral("smooth");
+    int m_smooth_intensity = 6;
+    int m_speed_intensity = 6;
+    int m_punchy_intensity = 6;
 
     // New member variables
     bool m_prefer_no_csd = true;

@@ -40,7 +40,7 @@ Column {
         asynchronous: true
         anchors.horizontalCenter: parent.horizontalCenter
 
-        active: PowerProfiles.degradationReason !== PerformanceDegradationReason.None
+        active: PowerProfiles.profile !== PowerProfile.PowerSaver && PowerProfiles.degradationReason !== PerformanceDegradationReason.None
 
         height: active ? ((item as Item)?.implicitHeight ?? 0) : 0
 
@@ -210,17 +210,10 @@ Column {
                     PowerProfiles.profile = parent.profile;
                 } catch (e) {}
 
-                if (parent.profile === PowerProfile.PowerSaver) {
-                    Quickshell.execDetached(["powerprofilesctl", "set", "power-saver"]);
-                    Quickshell.execDetached(["tlp", "bat"]);
-                } else if (parent.profile === PowerProfile.Performance) {
-                    Quickshell.execDetached(["powerprofilesctl", "set", "performance"]);
-                    Quickshell.execDetached(["cpupower", "frequency-set", "-g", "performance"]);
-                } else {
-                    Quickshell.execDetached(["powerprofilesctl", "set", "balanced"]);
-                    Quickshell.execDetached(["tlp", "ac"]);
-                    Quickshell.execDetached(["cpupower", "frequency-set", "-g", "powersave"]);
-                }
+                const ppdName = parent.profile === PowerProfile.PowerSaver
+                    ? "power-saver"
+                    : (parent.profile === PowerProfile.Performance ? "performance" : "balanced");
+                Quickshell.execDetached(["sh", "-c", `command -v powerprofilesctl >/dev/null 2>&1 && powerprofilesctl set ${ppdName}`]);
             }
         }
 

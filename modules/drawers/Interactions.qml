@@ -98,17 +98,17 @@ CustomMouseArea {
     }
 
     function inRightPanel(panel, x, y) {
-        return x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panel.x) && withinPanelHeight(panel, x, y);
+        return x > Math.min(width - Math.max(4, root.borderThickness), bar.implicitWidth + panel.x) && withinPanelHeight(panel, x, y);
     }
 
     function inTopPanel(panel, x, y, isOpen = false) {
         const panelHeight = (isOpen || (panel.offsetScale ?? 1) === 0) ? panel.height : panel.height * (1 - (panel.offsetScale ?? 0)); // qmllint disable missing-property
-        return y < Math.max(Config.border.minThickness, Config.border.thickness + panelHeight) && withinPanelWidth(panel, x, y);
+        return y < Math.max(4, root.borderThickness + panelHeight) && withinPanelWidth(panel, x, y);
     }
 
     function inBottomPanel(panel, x, y, isCorner = false, isOpen = false) {
         const panelHeight = (isOpen || (panel.offsetScale ?? 1) === 0) ? panel.height : panel.height * (1 - (panel.offsetScale ?? 0)); // qmllint disable missing-property
-        return y > height - Math.max(Config.border.minThickness, Config.border.thickness + panelHeight) - (isCorner ? Config.border.rounding : 0) && withinPanelWidth(panel, x, y);
+        return y > height - Math.max(4, root.borderThickness + panelHeight) - (isCorner ? Config.border.rounding : 0) && withinPanelWidth(panel, x, y);
     }
 
     function onWheel(event) {
@@ -154,7 +154,7 @@ CustomMouseArea {
                     dashboardShortcutActive = false;
                     screenState.dashboard = true;
                     dashboardOpenedByClick = false;
-                } else if (event.y <= Config.border.thickness) {
+                } else if (event.y <= Math.max(4, root.borderThickness)) {
                     screenState.dashboard = false;
                 }
                 event.accepted = true;
@@ -171,7 +171,7 @@ CustomMouseArea {
                     launcherShortcutActive = false;
                     screenState.launcher = true;
                     launcherOpenedByClick = false;
-                } else if (event.y >= height - Config.border.thickness) {
+                } else if (event.y >= height - Math.max(4, root.borderThickness)) {
                     screenState.launcher = false;
                 }
                 event.accepted = true;
@@ -201,7 +201,7 @@ CustomMouseArea {
 
         // Sidebar / Notification Center (right edge, top portion)
         const sidebarTriggerY = Math.max(Config.sidebar.minHoverThreshold, panels.notifications.y + panels.notifications.height + borderThickness);
-        const inSidebarZone = event.x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.sidebar.x) && event.y <= sidebarTriggerY;
+        const inSidebarZone = event.x > Math.min(width - Math.max(4, root.borderThickness), bar.implicitWidth + panels.sidebar.x) && event.y <= sidebarTriggerY;
         if (isModeClick(Config.sidebar) && Config.sidebar.enabled) {
             if (inSidebarZone) {
                 if (!screenState.sidebar) {
@@ -209,7 +209,7 @@ CustomMouseArea {
                     sidebarShortcutActive = false;
                     screenState.sidebar = true;
                     sidebarOpenedByClick = false;
-                } else if (event.x >= width - Config.border.thickness) {
+                } else if (event.x >= width - Math.max(4, root.borderThickness)) {
                     screenState.sidebar = false;
                 }
                 event.accepted = true;
@@ -218,7 +218,7 @@ CustomMouseArea {
         }
 
         // OSD / Volume & Brightness (right edge, bottom portion)
-        const inOsdZone = event.x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.osdWrapper.x) && event.y > sidebarTriggerY;
+        const inOsdZone = event.x > Math.min(width - Math.max(4, root.borderThickness), bar.implicitWidth + panels.osdWrapper.x) && event.y > sidebarTriggerY;
         if (isModeClick(Config.osd) && Config.osd.enabled) {
             if (inOsdZone) {
                 if (!screenState.osd) {
@@ -373,16 +373,16 @@ CustomMouseArea {
 
         if (panels.sidebar.offsetScale === 1) {
             // Show osd on hover (triggered anywhere on right edge below the sidebar trigger, and kept open when mouse is on the OSD panel)
-            const inOsdTriggerZone = x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.osdWrapper.x) && y > sidebarTriggerY;
+            const inOsdTriggerZone = x > Math.min(width - Math.max(4, root.borderThickness), bar.implicitWidth + panels.osdWrapper.x) && y > sidebarTriggerY;
             const showOsd = (isModeHover(Config.osd) && inOsdTriggerZone) || (screenState.osd && inRightPanel(panels.osdWrapper, x, y));
 
             updateOsd(showOsd);
 
-            const showSidebar = pressed && dragStart.x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.sidebar.x);
+            const showSidebar = pressed && dragStart.x > Math.min(width - Math.max(4, root.borderThickness), bar.implicitWidth + panels.sidebar.x);
 
             // Show sidebar on hover (top-right corner, bounded by notification panel height)
             if (isModeHover(Config.sidebar)) {
-                const showSidebarHover = x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.sidebar.x) && y <= sidebarTriggerY;
+                const showSidebarHover = x > Math.min(width - Math.max(4, root.borderThickness), bar.implicitWidth + panels.sidebar.x) && y <= sidebarTriggerY;
                 if (showSidebarHover && !screenState.sidebar)
                     screenState.sidebar = true;
             }
@@ -404,7 +404,7 @@ CustomMouseArea {
         } else {
             const outOfSidebar = x < width - panels.sidebar.width * (1 - panels.sidebar.offsetScale);
             // Show osd on hover
-            const inOsdTriggerZone = x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.osdWrapper.x) && y > sidebarTriggerY;
+            const inOsdTriggerZone = x > Math.min(width - Math.max(4, root.borderThickness), bar.implicitWidth + panels.osdWrapper.x) && y > sidebarTriggerY;
             const showOsd = outOfSidebar && ((isModeHover(Config.osd) && inOsdTriggerZone) || (screenState.osd && inRightPanel(panels.osdWrapper, x, y)));
 
             updateOsd(showOsd);
@@ -421,7 +421,7 @@ CustomMouseArea {
             if (!pressed) {
                 const inSidebarArea = inRightPanel(panels.sidebar, x, y) || inRightPanel(panels.sessionWrapper, x, y);
                 if (isModeHover(Config.sidebar)) {
-                    const showSidebarHover = x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panels.sidebar.x) && y <= sidebarTriggerY;
+                    const showSidebarHover = x > Math.min(width - Math.max(4, root.borderThickness), bar.implicitWidth + panels.sidebar.x) && y <= sidebarTriggerY;
                     if (showSidebarHover && !screenState.sidebar) {
                         screenState.sidebar = true;
                     } else if (!sidebarShortcutActive && !inSidebarArea) {

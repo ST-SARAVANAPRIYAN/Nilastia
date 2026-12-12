@@ -1,77 +1,49 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
-# Log all output to install.log while keeping stdout/stderr visible
-LOG_FILE="$(pwd)/install.log"
-echo "Logging installer output to: $LOG_FILE"
-exec > >(tee -i "$LOG_FILE") 2>&1
+# Nilastia Universal Bootstrapper (Arch & Fedora)
+# Usage:
+#   curl -fsSL <raw-url>/extras/install.sh | bash
+#   or: ./extras/install.sh [github-user] [extra nilastia install flags...]
 
-# Setup colors
-CYAN='\033[0;36m'
-GREEN='\033[0;32m'
-YELLOW='\033[0;33m'
-RED='\033[0;31m'
-NC='\033[0m'
-
-echo -e "${CYAN}"
-cat << "EOF"
-  _   ___ _             _   _
- | \ | (_) |           | | (_)
- |  \| |_| | __ _  ___ | |_ _  __ _
- | . ` | | |/ _` |/ __|| __| |/ _` |
- | |\  | | | (_| |\__ \| |_| | (_| |
- |_| \_|_|_|\__,_||___/ \__|_|\__,_|
-EOF
-echo -e "${NC}"
-echo -e "${CYAN}=== Starting Automated One-Line Installer ===${NC}"
-
-# Check for Arch Linux (Nilastia requires Arch-based pacman & AUR setup)
-if ! command -v pacman &> /dev/null; then
-    echo -e "${RED}Error: Nilastia is designed for Arch Linux and Arch-based distributions (pacman required).${NC}"
-    exit 1
+GH_USER="${1:-ST-SARAVANAPRIYAN}"
+if [ "$#" -gt 0 ]; then
+    shift
 fi
 
-# Install minimal prerequisites for setup
-echo -e "${GREEN}[1/4] Installing git, cmake, base-devel, and hostapd if missing...${NC}"
-sudo pacman -S --needed --noconfirm git cmake base-devel hostapd
+REPO_URL="https://github.com/${GH_USER}/Nilastia.git"
+TARGET_DIR="${NILASTIA_DIR:-$HOME/.local/share/nilastia-repo}"
 
-# Install hotspot repeater support if AUR helper is present
-if command -v paru &> /dev/null; then
-    paru -S --needed --noconfirm linux-wifi-hotspot-bin || true
-elif command -v yay &> /dev/null; then
-    yay -S --needed --noconfirm linux-wifi-hotspot-bin || true
-fi
+echo "=== Nilastia Bootstrapper ==="
 
-# Get the directory where install.sh itself is located
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# The repository root is the parent folder of the extras/ directory
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-
-# Define download location
-if [ -f "$REPO_ROOT/setup_nilastia.sh" ]; then
-    INSTALL_DIR="$REPO_ROOT"
-    echo -e "${GREEN}[2/4] Running from local repository directory: $INSTALL_DIR${NC}"
-    cd "$INSTALL_DIR"
-else
-    INSTALL_DIR="$(pwd)/nilastia"
-    echo -e "${GREEN}[2/4] Cloning Nilastia repository to $INSTALL_DIR...${NC}"
-    if [ -d "$INSTALL_DIR" ]; then
-        echo -e "${YELLOW}Directory $INSTALL_DIR already exists, pulling latest updates...${NC}"
-        cd "$INSTALL_DIR"
-        git pull
+if ! command -v git >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
+    if command -v pacman >/dev/null 2>&1; then
+        sudo pacman -S --needed --noconfirm git python cmake base-devel
+    elif command -v dnf >/dev/null 2>&1; then
+        sudo dnf install -y git python3 cmake gcc-c++
     else
-        git clone https://github.com/${1:-ST-SARAVANAPRIYAN}/Nilastia.git "$INSTALL_DIR"
-        cd "$INSTALL_DIR"
+        echo "Please install git, python3, and cmake first, then re-run."
+        exit 1
     fi
 fi
 
-# Run CMake compilation and local shell registrations
-echo -e "${GREEN}[3/4] Running local plugin compilation...${NC}"
-./setup_nilastia.sh
+if [ -f "./setup" ] && [ -f "./CMakeLists.txt" ]; then
+    REPO_DIR="$(pwd)"
+else
+    if [ -d "$TARGET_DIR/.git" ]; then
+        echo "Updating existing checkout at $TARGET_DIR..."
+        git -C "$TARGET_DIR" pull --ff-only || true
+    else
+        echo "Cloning Nilastia into $TARGET_DIR..."
+        mkdir -p "$(dirname "$TARGET_DIR")"
+        git clone "$REPO_URL" "$TARGET_DIR"
+    fi
+    REPO_DIR="$TARGET_DIR"
+fi
 
-# Run interactive installer command
-echo -e "${GREEN}[4/4] Launching Nilastia Installer...${NC}"
-export PATH="$HOME/.local/bin:$PATH"
-nilastia install "$@"
-
-echo -e "${CYAN}=== One-Line Installer Finished ===${NC}"
+chmod +x "$REPO_DIR/setup" "$REPO_DIR/bin/nilastia" "$REPO_DIR/cli/bin/nilastia"
+if [ ! -t 0 ] && [ -r /dev/tty ]; then
+    exec "$REPO_DIR/setup" install "$@" < /dev/tty
+else
+    exec "$REPO_DIR/setup" install "$@"
+fi

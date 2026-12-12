@@ -44,6 +44,7 @@ Item {
                     spacing: Tokens.spacing.small
 
                     StyledRect {
+                        visible: Weather.totalLocations > 1
                         width: 32
                         height: 32
                         radius: Tokens.rounding.full
@@ -73,6 +74,7 @@ Item {
                     }
 
                     StyledRect {
+                        visible: Weather.totalLocations > 1
                         width: 32
                         height: 32
                         radius: Tokens.rounding.full
@@ -102,6 +104,7 @@ Item {
                 }
 
                 Row {
+                    visible: Weather.totalLocations > 1
                     spacing: Tokens.spacing.extraSmall
                     Layout.topMargin: Tokens.spacing.extraSmall
 

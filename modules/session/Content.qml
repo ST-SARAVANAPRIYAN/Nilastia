@@ -46,7 +46,7 @@ Column {
         command: Config.session.commands.shutdown
 
         KeyNavigation.up: logout
-        KeyNavigation.down: hibernate
+        KeyNavigation.down: sleep
     }
 
     AnimatedImage {
@@ -62,12 +62,22 @@ Column {
     }
 
     SessionButton {
+        id: sleep
+
+        icon: "bedtime"
+        command: ["suspend"]
+
+        KeyNavigation.up: shutdown
+        KeyNavigation.down: hibernate
+    }
+
+    SessionButton {
         id: hibernate
 
         icon: Config.session.icons.hibernate
         command: Config.session.commands.hibernate
 
-        KeyNavigation.up: shutdown
+        KeyNavigation.up: sleep
         KeyNavigation.down: reboot
     }
 

@@ -279,6 +279,54 @@ PageBase {
             propertyName: "shadow_color"
         }
 
+        // Desktop Cutout Frame
+        SectionHeader {
+            text: qsTr("Desktop Cutout Frame")
+        }
+
+        ToggleRow {
+            first: true
+            last: !GlobalConfig.border.enabled
+            text: qsTr("Enable desktop cutout")
+            subtext: qsTr("Render the outer bezel frame with rounded corners around the desktop workspace")
+            checked: GlobalConfig.border.enabled
+            onToggled: GlobalConfig.border.enabled = checked
+        }
+
+        StepperRow {
+            visible: GlobalConfig.border.enabled
+            label: qsTr("Cutout border thickness")
+            subtext: qsTr("Thickness of the outer frame border on top, right, and bottom (px)")
+            value: GlobalConfig.border.thickness
+            from: 0
+            to: 50
+            stepSize: 1
+            onMoved: (value) => GlobalConfig.border.thickness = Math.round(value)
+        }
+
+        StepperRow {
+            visible: GlobalConfig.border.enabled
+            label: qsTr("Cutout corner radius")
+            subtext: qsTr("Corner rounding of the inner desktop cutout (px)")
+            value: GlobalConfig.border.rounding
+            from: 0
+            to: 60
+            stepSize: 2
+            onMoved: (value) => GlobalConfig.border.rounding = Math.round(value)
+        }
+
+        StepperRow {
+            visible: GlobalConfig.border.enabled
+            last: true
+            label: qsTr("Metaball blend smoothing")
+            subtext: qsTr("Organic blend radius between the frame and opening drawers (px)")
+            value: GlobalConfig.border.smoothing
+            from: 0
+            to: 40
+            stepSize: 2
+            onMoved: (value) => GlobalConfig.border.smoothing = Math.round(value)
+        }
+
         // Shell Cutout Shadow
         SectionHeader {
             text: qsTr("Shell Cutout Shadow")
@@ -286,14 +334,15 @@ PageBase {
 
         ToggleRow {
             first: true
+            last: !GlobalConfig.appearance.cutoutShadow.enabled
             text: qsTr("Enable cutout shadow")
             subtext: qsTr("Render hardware-accelerated ambient shadow along the inner shell cutout behind windows")
-            checked: GlobalConfig.appearance.cutoutShadow.enabled
+            checked: Config.appearance.cutoutShadow.enabled
             onToggled: GlobalConfig.appearance.cutoutShadow.enabled = checked
         }
 
         StepperRow {
-            visible: GlobalConfig.appearance.cutoutShadow.enabled
+            visible: GlobalConfig.border.enabled && GlobalConfig.border.thickness > 0 && GlobalConfig.appearance.cutoutShadow.enabled
             label: qsTr("Ambient shadow softness")
             subtext: qsTr("Atmospheric diffusion radius into wallpaper (px)")
             value: GlobalConfig.appearance.cutoutShadow.softness
@@ -304,7 +353,7 @@ PageBase {
         }
 
         StepperRow {
-            visible: GlobalConfig.appearance.cutoutShadow.enabled
+            visible: GlobalConfig.border.enabled && GlobalConfig.border.thickness > 0 && GlobalConfig.appearance.cutoutShadow.enabled
             label: qsTr("Contact shadow size")
             subtext: qsTr("Tight crevice occlusion along the border seam (px)")
             value: GlobalConfig.appearance.cutoutShadow.contactSize
@@ -315,7 +364,7 @@ PageBase {
         }
 
         SliderRow {
-            visible: GlobalConfig.appearance.cutoutShadow.enabled
+            visible: GlobalConfig.border.enabled && GlobalConfig.border.thickness > 0 && GlobalConfig.appearance.cutoutShadow.enabled
             label: qsTr("Shadow opacity")
             icon: "opacity"
             value: GlobalConfig.appearance.cutoutShadow.opacity
@@ -324,7 +373,7 @@ PageBase {
         }
 
         ToggleRow {
-            visible: GlobalConfig.appearance.cutoutShadow.enabled
+            visible: GlobalConfig.border.enabled && GlobalConfig.border.thickness > 0 && GlobalConfig.appearance.cutoutShadow.enabled
             last: true
             text: qsTr("Micro-chamfer specular highlight")
             subtext: qsTr("Render a subtle 1px metallic/beveled highlight lip along the cutout edge")

@@ -13,16 +13,15 @@ Singleton {
     property int locationIndex: 0
 
     readonly property var locationsList: [
-        { name: "Karur", query: GlobalConfig.services.weatherLocation || "Karur", subtitle: "Tamil Nadu, India", isF1: false },
-        { name: "Tokyo", query: "Tokyo", subtitle: "Japan", isF1: false }
+        { name: GlobalConfig.services.weatherLocation || "Karur", query: GlobalConfig.services.weatherLocation || "Karur", subtitle: "", isF1: false }
     ]
 
     readonly property int totalLocations: locationsList.length
 
     // Active location properties
-    property string city: "Karur"
+    property string city: GlobalConfig.services.weatherLocation || "Karur"
     property string loc: ""
-    property string subtitle: "Tamil Nadu, India"
+    property string subtitle: ""
     property bool isCurrentF1: false
     property var cc: null
     property list<var> forecast: []

@@ -64,9 +64,9 @@ Item {
         id: cover
 
         anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.margins: Tokens.padding.medium + root.arcCoverGap + prog.thickness
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.topMargin: Tokens.padding.medium + root.arcCoverGap + prog.thickness
+        width: (parent.width - (Tokens.padding.medium + root.arcCoverGap + prog.thickness) * 2) * 0.78
         implicitHeight: width
     }
 
@@ -75,7 +75,7 @@ Item {
 
         anchors.top: cover.bottom
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.topMargin: Tokens.spacing.medium
+        anchors.topMargin: Tokens.spacing.small
 
         animate: true
         horizontalAlignment: Text.AlignHCenter
@@ -87,53 +87,23 @@ Item {
         elide: Text.ElideRight
     }
 
-    StyledText {
-        id: album
-
-        anchors.top: title.bottom
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.topMargin: Tokens.spacing.small
-
-        animate: true
-        horizontalAlignment: Text.AlignHCenter
-        text: (Players.active?.trackAlbum ?? qsTr("No media")) || qsTr("Unknown album")
-        color: Colours.palette.m3outline
-        font: Tokens.font.body.small
-
-        width: parent.implicitWidth - Tokens.padding.extraLargeIncreased
-        elide: Text.ElideRight
-    }
-
-    StyledText {
-        id: artist
-
-        anchors.top: album.bottom
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.topMargin: Tokens.spacing.small
-
-        animate: true
-        horizontalAlignment: Text.AlignHCenter
-        text: (Players.active?.trackArtist ?? qsTr("No media")) || qsTr("Unknown artist")
-        color: Colours.palette.m3secondary
-
-        width: parent.implicitWidth - Tokens.padding.extraLargeIncreased
-        elide: Text.ElideRight
-    }
-
     ButtonRow {
         id: controls
 
-        anchors.top: artist.bottom
+        anchors.top: title.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.topMargin: Tokens.spacing.medium
-        anchors.margins: Tokens.padding.large
+        anchors.topMargin: Tokens.spacing.small
+        anchors.leftMargin: Tokens.padding.large
+        anchors.rightMargin: Tokens.padding.large
 
         spacing: Tokens.spacing.extraSmall
 
         IconButton {
             type: IconButton.Tonal
             icon: "skip_previous"
+            font: Tokens.font.icon.small
+            padding: Tokens.padding.extraSmall
             isRound: true
             shapeMorph: true
             disabled: !Players.active?.canGoPrevious
@@ -143,6 +113,8 @@ Item {
         IconButton {
             fillWidth: true
             icon: Players.active?.isPlaying ? "pause" : "play_arrow"
+            font: Tokens.font.icon.small
+            padding: Tokens.padding.extraSmall
             isRound: true
             shapeMorph: true
             checked: Players.active?.isPlaying ?? false
@@ -153,6 +125,8 @@ Item {
         IconButton {
             type: IconButton.Tonal
             icon: "skip_next"
+            font: Tokens.font.icon.small
+            padding: Tokens.padding.extraSmall
             isRound: true
             shapeMorph: true
             disabled: !Players.active?.canGoNext
@@ -167,14 +141,15 @@ Item {
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.topMargin: Tokens.spacing.small
-        anchors.bottomMargin: Tokens.padding.large
-        anchors.margins: Tokens.padding.extraLargeIncreased
+        anchors.topMargin: Tokens.spacing.extraSmall
+        anchors.bottomMargin: 0
+        scale: 1.12
 
         playing: Players.active?.isPlaying ?? false
-        speed: Audio.beatTracker.bpm / Config.general.mediaGifSpeedAdjustment // qmllint disable unresolved-type
+        speed: Math.max(0.75, Audio.beatTracker.bpm / Config.general.mediaGifSpeedAdjustment) // qmllint disable unresolved-type
         source: Paths.absolutePath(Config.paths.mediaGif)
         asynchronous: true
+        smooth: true
         fillMode: AnimatedImage.PreserveAspectFit
     }
 }

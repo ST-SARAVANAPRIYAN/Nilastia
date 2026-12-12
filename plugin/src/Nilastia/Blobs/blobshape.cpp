@@ -47,6 +47,22 @@ static float cornerFillFactor(float sd, float smoothFactor) {
 BlobShape::BlobShape(QQuickItem* parent)
     : QQuickItem(parent) {
     setFlag(ItemHasContents);
+    connect(this, &QQuickItem::visibleChanged, this, [this] {
+        if (m_group) {
+            m_pendingDx = 0;
+            m_pendingDy = 0;
+            m_group->markShapeDirty(this);
+        }
+    });
+}
+
+void BlobShape::itemChange(ItemChange change, const ItemChangeData& value) {
+    QQuickItem::itemChange(change, value);
+    if (change == ItemVisibleHasChanged && m_group) {
+        m_pendingDx = 0;
+        m_pendingDy = 0;
+        m_group->markShapeDirty(this);
+    }
 }
 
 void BlobShape::setGroup(BlobGroup* g) {
@@ -260,7 +276,7 @@ void BlobShape::updatePolish() {
     memset(m_cachedInvertedInner, 0, sizeof(m_cachedInvertedInner));
 
     auto* inv = m_group->invertedRect();
-    if (inv) {
+    if (inv && inv->isVisible()) {
         const QPointF invScene = inv->mapToScene(QPointF(0, 0));
         const float outerCX = static_cast<float>(invScene.x() + inv->width() / 2.0);
         const float outerCY = static_cast<float>(invScene.y() + inv->height() / 2.0);

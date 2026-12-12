@@ -122,12 +122,12 @@ Item {
 
                     readonly property var rootWin: ShellState.componentsFor(wallpaperWin.screen)?.rootWindow
                     readonly property real sdfOffset: rootWin?.sdfBorderOffset ?? 1.5
-                    readonly property real barWidth: Math.max(0, (rootWin?.bar?.implicitWidth ?? Config.border.thickness) - sdfOffset)
-                    readonly property real borderThick: Math.max(0, (rootWin?.borderThickness ?? Config.border.thickness) - sdfOffset)
-                    readonly property real borderRound: rootWin?.borderRounding ?? Config.border.rounding
+                    readonly property real barWidth: Math.max(0, (rootWin?.bar?.implicitWidth ?? (Config.border.enabled ? Config.border.thickness : 0)) - sdfOffset)
+                    readonly property real borderThick: Math.max(0, (rootWin?.borderThickness ?? (Config.border.enabled ? Config.border.thickness : 0)) - sdfOffset)
+                    readonly property real borderRound: rootWin?.borderRounding ?? (Config.border.enabled ? Config.border.rounding : 0)
                     readonly property bool hasFullscreen: rootWin?.hasFullscreen ?? false
 
-                    visible: Config.appearance.cutoutShadow.enabled && opacity > 0
+                    visible: Config.appearance.cutoutShadow.enabled && Config.border.enabled && Config.border.thickness > 0 && opacity > 0
                     opacity: hasFullscreen ? 0.0 : 1.0
                     Behavior on opacity { Anim { type: Anim.DefaultEffects } }
 

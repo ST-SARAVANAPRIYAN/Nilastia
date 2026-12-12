@@ -364,12 +364,12 @@ print("ACTIVE:" + json.dumps(clients))
         }
     }
 
-    // Periodic check every 5 seconds (identical to iNiR)
+    // Periodic check every 5 seconds only while hotspot is active or busy
     Timer {
         id: refreshTimer
         interval: 5000
         repeat: true
-        running: true
+        running: root.enabled || root.busy
         onTriggered: root.refreshStatus()
     }
 

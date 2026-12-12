@@ -1,15 +1,22 @@
-import sys
+from __future__ import annotations
+
+import os
+import subprocess
 from argparse import Namespace
 from pathlib import Path
+from typing import Callable
 
-from nilastia.utils.dots.deployer import Deployer
-from nilastia.utils.dots.diff import Changeset
-from nilastia.utils.dots.manifest import ComponentError, Manifest, ManifestError
-from nilastia.utils.dots.misc import build_local_packages, run_hooks
-from nilastia.utils.dots.packages import PackageError, PackageInstaller
-from nilastia.utils.dots.source import DotsSource, SourceError
+from nilastia.subcommands.backup import Command as BackupCommand
 from nilastia.utils.dots.state import DotsState
-from nilastia.utils.io import confirm, disable_input, fatal, info, log, prompt_selection, warn
+from nilastia.utils.installer_tui import (
+    ChecklistItem,
+    ExecutionStep,
+    InteractiveWizard,
+    run_steps_with_tui,
+    stream_command,
+)
+from nilastia.utils.io import info, warn
+from nilastia.utils.system import SystemProfile, detect_system, repo_root
 
 
 class Command:
@@ -19,292 +26,211 @@ class Command:
         self.args = args
 
     def run(self) -> None:
-        if self.args.noconfirm:
-            disable_input()
+        noconfirm = bool(getattr(self.args, "noconfirm", False))
+        no_tui = bool(getattr(self.args, "no_tui", False))
+        preferred_aur = getattr(self.args, "aur_helper", None)
 
-        if not self.args.noconfirm:
-            if confirm("Would you like to back up your current configurations before updating?", default=True):
-                from nilastia.subcommands.backup import Command as BackupCommand
-                BackupCommand(Namespace(action="create", name=None)).run()
+        profile = detect_system(preferred_aur=preferred_aur)
+        root = repo_root()
 
-        state = DotsState.load()
-        if state.applied_rev is None:
-            fatal("dots not installed yet. Run `caelestia install` first.")
+        git_info, is_dirty = self._inspect_git(root)
+        info_lines = [git_info]
+        if is_dirty:
+            info_lines.append("Local uncommitted changes detected: git pull will be skipped to protect your edits.")
 
-        # Run system update
-        try:
-            installer = PackageInstaller.get(self.args.aur_helper or state.aur_helper, self.args.noconfirm)
-            installer.system_update()
-        except PackageError as e:
-            fatal(e)
-
-        # Get manifest or exit if up to date
-        source, tip, manifest = self.fetch_manifest(state, state.applied_rev)
-
-        # Apply file changes
-        entries = manifest.enabled_entries()
-        try:
-            changeset = Changeset.compute(source, state.applied_rev, tip, entries, state.deployed_files)
-            source.checkout_tip()
-        except SourceError as e:
-            fatal(e)
-        new_files, revived_files, placed = self.deploy_changeset(source, changeset)
-
-        # Rebrand fish config paths from caelestia to nilastia namespace!
-        fish_config = Path.home() / ".config" / "fish" / "config.fish"
-        if fish_config.exists():
-            try:
-                content = fish_config.read_text()
-                content = content.replace("~/.local/state/caelestia/sequences.txt", "~/.local/state/nilastia/sequences.txt")
-                content = content.replace("$XDG_CONFIG_HOME/caelestia", "$XDG_CONFIG_HOME/nilastia")
-                content = content.replace("$HOME/.config/caelestia", "$HOME/.config/nilastia")
-                if 'set -p PATH' not in content:
-                    content += '\n\n# Add local bin to PATH\nif not contains "$HOME/.local/bin" $PATH\n    set -p PATH "$HOME/.local/bin"\nend\n'
-                fish_config.write_text(content)
-                info("  Rebranded config.fish paths and added ~/.local/bin to PATH")
-            except Exception as e:
-                warn(f"Failed to rebrand config.fish: {e}")
-
-        # Add local bin to PATH in bashrc
-        bashrc = Path.home() / ".bashrc"
-        if bashrc.exists():
-            try:
-                content = bashrc.read_text()
-                if '$HOME/.local/bin' not in content:
-                    content += '\n\n# Add local bin to PATH\nif [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then\n    export PATH="$HOME/.local/bin:$PATH"\nfi\n'
-                    bashrc.write_text(content)
-                    info("  Added ~/.local/bin to PATH in .bashrc")
-            except Exception as e:
-                warn(f"Failed to append PATH to .bashrc: {e}")
-
-        # Persist file changes immediately so a later failure can't lose track of them
-        deployed = dict(state.deployed_files)
-        for dest in (*changeset.deletes, *changeset.stale, *changeset.untracked):
-            deployed.pop(str(dest), None)
-        for repofile, dest in changeset.remap:
-            deployed[str(dest)] = repofile
-        deployed.update(placed)
-        state.deployed_files = deployed
-        state.save()
-
-        # Install new/remove old packages
-        desired = manifest.enabled_packages()
-        desired_local = manifest.enabled_local_packages()
-        try:
-            state.packages = self.sync_packages(installer, state.packages, desired)
-            state.save()
-            state.local_packages = self.sync_local_packages(installer, source, state.local_packages, desired_local)
-            state.save()
-        except PackageError as e:
-            fatal(e)
-
-        # Run hooks
-        run_hooks(manifest, "post_update")
-
-        # Rebuild Nilastia plugins and reload the shell to apply updates
-        print()
-        try:
-            import subprocess
-            # Resolve repo_root dynamically relative to this script's path (5 levels up)
-            repo_root = Path(__file__).resolve().parent.parent.parent.parent.parent
-            if (repo_root / "setup_nilastia.sh").exists():
-                subprocess.run(["/usr/bin/env", "bash", str(repo_root / "setup_nilastia.sh")], check=True)
-                info("Plugins rebuilt and deployed successfully.")
-            
-            # Restart quickshell service
-            subprocess.run(["systemctl", "--user", "restart", "niri-nilastia-shell.service"], check=False)
-            info("Nilastia shell restarted successfully.")
-        except Exception as e:
-            warn(f"Failed to rebuild/restart shell automatically: {e}")
-            warn("Please run ./setup_nilastia.sh manually.")
-
-        # Mark the new revision applied
-        state.applied_rev = tip
-        state.enabled_components = manifest.enabled_components
-        state.aur_helper = getattr(installer, "helper", state.aur_helper)
-        state.save()
-
-        self.summarize(changeset, new_files, revived_files)
-
-    def fetch_manifest(self, state: DotsState, applied_rev: str) -> tuple[DotsSource, str, Manifest]:
-        print()
-        log("Fetching dots repo...")
-        source = DotsSource()
-        try:
-            source.ensure()
-            tip = source.tip_rev()
-            if tip == applied_rev:
-                info("Dots already up to date.")
-                sys.exit(0)
-
-            manifest = source.manifest_at(tip)
-            if source.has_rev(applied_rev):
-                known = set(source.manifest_at(applied_rev).components)
-            else:
-                # Treat all components as known if rev is invalid so we don't overwrite existing prefs
-                known = set(manifest.components)
-        except (SourceError, ManifestError) as e:
-            fatal(e)
-
-        # Enable components recorded at install time + any new components that are default on
-        enabled = [
-            name
-            for name, comp in manifest.components.items()
-            if name in state.enabled_components or (name not in known and comp.default)
+        items = [
+            ChecklistItem(
+                id="upd:backup",
+                label="Back up current configurations",
+                description="Create a safety archive via 'nilastia backup create' before updating",
+                enabled=True,
+                locked=False,
+            ),
+            ChecklistItem(
+                id="upd:sys_pkgs",
+                label="Update system packages",
+                description="Upgrade OS packages (pacman/AUR or dnf) before rebuilding Qt6 plugins",
+                enabled=False,
+                locked=False,
+            ),
+            ChecklistItem(
+                id="upd:git_pull",
+                label="Pull latest Nilastia commits",
+                description="Fast-forward repository from origin (auto-skipped if dirty)",
+                enabled=not is_dirty,
+                locked=False,
+            ),
+            ChecklistItem(
+                id="upd:rebuild",
+                label="Rebuild & Relink C++/QML Plugins",
+                description="Recompile with CMake & update ~/.config/quickshell/niri-nilastia-shell",
+                enabled=True,
+                locked=True,
+            ),
+            ChecklistItem(
+                id="upd:restart_shell",
+                label="Restart niri-nilastia-shell.service",
+                description="Reload the running Quickshell user service to apply updates",
+                enabled=profile.has_systemd,
+                locked=False,
+            ),
         ]
 
-        # Let the user opt into any new optional components
-        new_comps = [name for name, comp in manifest.components.items() if name not in known and not comp.default]
-        if new_comps:
-            info(f"New components: {', '.join(new_comps)}")
-            enabled += prompt_selection(new_comps, "Components to enable?")
+        if not noconfirm and not no_tui:
+            wizard = InteractiveWizard(
+                mode_title="Updater",
+                profile=profile,
+                items=items,
+                info_lines=info_lines,
+            )
+            if not wizard.run_selection():
+                warn("Update cancelled by user.")
+                return
 
-        disabled = [name for name in manifest.components if name not in enabled]
+        selected = {it.id for it in items if it.enabled}
+        steps: list[ExecutionStep] = []
+
+        if "upd:backup" in selected:
+            steps.append(
+                ExecutionStep(
+                    id="backup",
+                    label="Create configuration backup",
+                    fn=lambda cb: self._step_backup(cb),
+                )
+            )
+        if "upd:sys_pkgs" in selected and profile.pkg_manager in ("pacman", "dnf"):
+            steps.append(
+                ExecutionStep(
+                    id="sys_pkgs",
+                    label="Upgrade system packages",
+                    fn=lambda cb: self._step_sys_update(profile, noconfirm, cb),
+                )
+            )
+        if "upd:git_pull" in selected and not is_dirty:
+            steps.append(
+                ExecutionStep(
+                    id="git_pull",
+                    label="Pull latest Nilastia repository changes",
+                    fn=lambda cb: stream_command(["git", "-C", str(root), "pull", "--ff-only"], cb),
+                )
+            )
+
+        steps.append(
+            ExecutionStep(
+                id="rebuild",
+                label="Rebuild & install QML/C++ modules",
+                fn=lambda cb: self._step_rebuild(root, cb),
+            )
+        )
+
+        if "upd:restart_shell" in selected and profile.has_systemd:
+            steps.append(
+                ExecutionStep(
+                    id="restart",
+                    label="Restart niri-nilastia-shell.service",
+                    fn=lambda cb: self._step_restart_shell(cb),
+                )
+            )
+
+        errors = run_steps_with_tui(
+            title="Updater",
+            steps=steps,
+            use_tui=not no_tui,
+        )
+
+        self._save_state(root)
+        print()
+        if errors:
+            warn("Nilastia update finished with errors:")
+            for err in errors:
+                warn(f"  - {err}")
+        else:
+            info("Nilastia updated and rebuilt successfully.")
+
+    def _inspect_git(self, root: Path) -> tuple[str, bool]:
+        if not (root / ".git").is_dir():
+            return "Not a git checkout (local build only).", False
         try:
-            manifest.resolve_components(enable=enabled, disable=disabled)
-        except ComponentError as e:
-            fatal(e)
+            branch = subprocess.check_output(
+                ["git", "-C", str(root), "rev-parse", "--abbrev-ref", "HEAD"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+            rev = subprocess.check_output(
+                ["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+            dirty_out = subprocess.check_output(
+                ["git", "-C", str(root), "status", "--porcelain"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+            return f"Repo: branch '{branch}' @ {rev}", bool(dirty_out)
+        except Exception:
+            return "Git status unavailable.", False
 
-        info(f"Enabled components: {', '.join(enabled) or 'none'}")
+    def _step_backup(self, log_cb: Callable[[str], None]) -> None:
+        log_cb("Running nilastia backup create...")
+        BackupCommand(Namespace(action="create", name=None)).run()
+        log_cb("Backup completed.")
 
-        return source, tip, manifest
+    def _step_sys_update(
+        self,
+        profile: SystemProfile,
+        noconfirm: bool,
+        log_cb: Callable[[str], None],
+    ) -> None:
+        if profile.family == "arch":
+            if profile.aur_helper:
+                cmd = [profile.aur_helper, "-Syu"]
+            else:
+                cmd = ["sudo", "pacman", "-Syu"]
+            if noconfirm:
+                cmd.append("--noconfirm")
+            stream_command(cmd, log_cb)
+        elif profile.family == "fedora":
+            cmd = ["sudo", "dnf", "upgrade"]
+            if noconfirm:
+                cmd.append("-y")
+            stream_command(cmd, log_cb)
 
-    def deploy_changeset(
-        self, source: DotsSource, changeset: Changeset
-    ) -> tuple[list[Path], list[Path], dict[str, str]]:
-        print()
+    def _step_rebuild(self, root: Path, log_cb: Callable[[str], None]) -> None:
+        build_dir = root / "build"
+        install_prefix = build_dir / "install"
+        jobs = str(os.cpu_count() or 4)
+        stream_command(
+            [
+                "cmake",
+                "-B",
+                str(build_dir),
+                f"-DCMAKE_INSTALL_PREFIX={install_prefix}",
+                "-DVERSION=0.1.0",
+            ],
+            log_cb,
+            cwd=str(root),
+        )
+        stream_command(["cmake", "--build", str(build_dir), f"-j{jobs}"], log_cb, cwd=str(root))
+        stream_command(["cmake", "--install", str(build_dir)], log_cb, cwd=str(root))
 
-        if changeset.is_empty():
-            info("No configs to update.")
-            return [], [], {}
+    def _step_restart_shell(self, log_cb: Callable[[str], None]) -> None:
+        res = subprocess.run(
+            ["systemctl", "--user", "is-active", "--quiet", "niri-nilastia-shell.service"],
+            capture_output=True,
+        )
+        if res.returncode == 0:
+            stream_command(["systemctl", "--user", "restart", "niri-nilastia-shell.service"], log_cb)
+        else:
+            log_cb("niri-nilastia-shell.service is not currently running; skipping restart.")
 
-        log("Updating configs...")
-        deployer = Deployer()
-
-        for repofile, dest in changeset.place:
-            src = source.working_path(repofile)
-            if not src.exists():
-                warn(f"missing in source, skipping: {repofile}")
-                continue
-            deployer.place_file(src, dest)
-            info(f"{repofile} -> {dest}")
-
-        new_files = []
-        for repofile, dest in changeset.conflicts:
-            src = source.working_path(repofile)
-            if not src.exists():
-                warn(f"missing in source, skipping: {repofile}")
-                continue
-            new_path = deployer.write_new(src, dest)
-            new_files.append(new_path)
-            warn(f"{dest} has local changes; upstream version written as {new_path.name}")
-
-        revived_files = []
-        for repofile, dest in changeset.deleted_changed:
-            src = source.working_path(repofile)
-            if not src.exists():
-                warn(f"missing in source, skipping: {repofile}")
-                continue
-            new_path = deployer.write_new(src, dest)
-            revived_files.append(new_path)
-            warn(f"{dest} was removed but changed upstream; upstream version written as {new_path.name}")
-
-        for dest in changeset.deletes:
-            deployer.remove(dest)
-            deployer.prune_empty_dirs(dest, Path.home())
-            info(f"Removed {dest}")
-
-        return new_files, revived_files, deployer.deployed_files
-
-    def sync_packages(self, installer: PackageInstaller, current: dict[str, str], desired: list[str]) -> dict[str, str]:
-        to_install = [p for p in desired if p not in current]
-        to_remove = [p for p in current if p not in desired]
-        installed = dict(current)
-
-        if to_install:
-            print()
-            info(f"Installing new packages: {', '.join(to_install)}")
-            # Record each desired name -> its real installed name so removal later is exact
-            installed.update(zip(to_install, installer.install(to_install)))
-
-        if to_remove:
-            print()
-            info(f"Packages no longer required: {', '.join(to_remove)}")
-            selected = prompt_selection(to_remove, "Packages to remove?")
-            if selected:
-                installer.remove([current[p] for p in selected])
-                for p in selected:
-                    installed.pop(p, None)
-
-        return installed
-
-    def sync_local_packages(
-        self, installer: PackageInstaller, source: DotsSource, current: dict[str, list[str]], desired: list[str]
-    ) -> dict[str, list[str]]:
-        to_build = [p for p in desired if p not in current]
-        to_rebuild = self.outdated_local_packages(installer, source, current, desired)
-        to_remove = [p for p in current if p not in desired]
-        installed = dict(current)
-
-        if to_build:
-            print()
-            log(f"Building new local packages: {', '.join(to_build)}")
-            installed.update(build_local_packages(installer, source, to_build))
-
-        if to_rebuild:
-            print()
-            log(f"Rebuilding updated local packages: {', '.join(to_rebuild)}")
-            installed.update(build_local_packages(installer, source, to_rebuild))
-
-        if to_remove:
-            print()
-            info(f"Local packages no longer required: {', '.join(to_remove)}")
-            selected = prompt_selection(to_remove, "Local packages to remove?")
-            if selected:
-                installer.remove([pkg for path in selected for pkg in current[path]])
-                for path in selected:
-                    installed.pop(path, None)
-
-        return installed
-
-    def outdated_local_packages(
-        self, installer: PackageInstaller, source: DotsSource, current: dict[str, list[str]], desired: list[str]
-    ) -> list[str]:
-        """Repo paths whose installed packages are older than what the repo would build (skipped when off Arch)."""
-
-        outdated = []
-        for path in desired:
-            if path not in current:
-                continue
-
-            directory = source.working_path(path)
-            if not directory.is_dir():
-                continue
-
-            try:
-                if installer.needs_rebuild(directory, current[path]):
-                    outdated.append(path)
-            except PackageError as e:
-                # Failed to read PKGBUILD, leave it as-is
-                warn(f"could not check {path} for updates, leaving as-is: {e}")
-
-        return outdated
-
-    def summarize(self, changeset: Changeset, new_files: list[Path], revived_files: list[Path]) -> None:
-        print()
-        conflicts = len(new_files) + len(revived_files)
-        info(f"Updated {len(changeset.place)} file(s), removed {len(changeset.deletes)}, {conflicts} conflict(s).")
-        if new_files:
-            info("The following files were changed upstream but you had edited them locally.")
-            info("Your versions were kept; the upstream versions were written alongside as .new:")
-            for path in new_files:
-                info(f"  {path}")
-        if revived_files:
-            info("These files were removed by you but changed upstream, so were not restored.")
-            info("The upstream versions were written alongside as .new:")
-            for path in revived_files:
-                info(f"  {path}")
-        if changeset.stale:
-            info("These files are no longer managed but differ from what was installed, so were kept:")
-            for path in changeset.stale:
-                info(f"  {path}")
+    def _save_state(self, root: Path) -> None:
+        try:
+            rev = subprocess.check_output(
+                ["git", "-C", str(root), "rev-parse", "HEAD"],
+                text=True,
+            ).strip()
+        except Exception:
+            rev = "local"
+        state = DotsState.load()
+        state.applied_rev = rev
+        state.save()

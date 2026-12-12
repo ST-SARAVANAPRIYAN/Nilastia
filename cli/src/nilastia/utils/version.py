@@ -5,11 +5,11 @@ from pathlib import Path
 
 from nilastia.utils.dots.legacy import LEGACY_META_PKG, detect_legacy_repo
 from nilastia.utils.dots.packages import ArchInstaller
-from nilastia.utils.dots.source import DotsSource, SourceError
 from nilastia.utils.dots.state import DotsState
 from nilastia.utils.paths import config_dir
+from nilastia.utils.system import repo_root
 
-PKGS = ("caelestia-shell", "caelestia-cli", "quickshell")
+PKGS = ("quickshell", "niri")
 INDENT = "    "
 
 
@@ -82,7 +82,7 @@ def print_legacy_install(meta_package: tuple[str, str] | None) -> None:
     _header("Legacy install detected:")
     meta_row = (LEGACY_META_PKG, "not installed") if meta_package is None else meta_package
     _rows([("Legacy dots path", str(legacy_path or "not found")), meta_row])
-    update_msg = "Please update the CLI to the latest version and run 'caelestia install' to update the dots."
+    update_msg = "Please update the CLI to the latest version and run 'nilastia install' to update."
     if sys.stdout.isatty():
         update_msg = f"\033[1m{update_msg}\033[0m"
     print(f"{INDENT}{update_msg}")
@@ -91,14 +91,17 @@ def print_legacy_install(meta_package: tuple[str, str] | None) -> None:
 def print_dots_version() -> None:
     state = DotsState.load()
     if state.applied_rev is None:
-        _header("Dots:", "not installed")
+        _header("Nilastia:", "not installed")
         return
 
-    _header("Dots:")
-    source = DotsSource()
+    _header("Nilastia:")
     try:
-        message = source.commit_message_at(state.applied_rev)
-    except (SourceError, FileNotFoundError):
+        message = subprocess.check_output(
+            ["git", "-C", str(repo_root()), "show", "-s", "--format=%s", state.applied_rev],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except Exception:
         message = ""
     components = ", ".join(state.enabled_components) or "none"
     _rows(

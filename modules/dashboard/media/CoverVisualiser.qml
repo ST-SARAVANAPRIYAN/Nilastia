@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Shapes
 import Quickshell
 import M3Shapes
 import Nilastia.Config
@@ -13,61 +12,64 @@ import qs.services
 Item {
     id: root
 
-    readonly property real centerX: width / 2
-    readonly property real centerY: height / 2
     readonly property real spacing: Tokens.spacing.medium
-    readonly property real maxMagnitude: (implicitWidth - cover.implicitWidth) / 2 - spacing
+    readonly property real maxMagnitude: Math.max(8, (implicitWidth - cover.implicitWidth) / 2 - spacing)
+    property var smoothed: new Array(32).fill(0.02)
 
     ServiceRef {
         service: Audio.cava
     }
 
-    Shape {
+    ShaderEffect {
+        id: ringShader
+
         anchors.fill: parent
-        asynchronous: true
-        preferredRendererType: Shape.CurveRenderer
-        data: bars.instances
+
+        readonly property vector2d resolution: Qt.vector2d(width, height)
+        property color primaryColor: Colours.palette.m3primary
+        readonly property color secondaryColor: Colours.palette.m3inversePrimary
+        readonly property real innerRadius: cover.implicitWidth * 0.5 + root.spacing
+        readonly property real maxMagnitude: root.maxMagnitude
+        readonly property real barCount: Math.min(32, Math.max(4, GlobalConfig.services.visualiserBars))
+        readonly property real rounded: root.Tokens.rounding.scale === 0 ? 0.0 : 1.0
+
+        property vector4d bars0: Qt.vector4d(0.02, 0.02, 0.02, 0.02)
+        property vector4d bars1: Qt.vector4d(0.02, 0.02, 0.02, 0.02)
+        property vector4d bars2: Qt.vector4d(0.02, 0.02, 0.02, 0.02)
+        property vector4d bars3: Qt.vector4d(0.02, 0.02, 0.02, 0.02)
+        property vector4d bars4: Qt.vector4d(0.02, 0.02, 0.02, 0.02)
+        property vector4d bars5: Qt.vector4d(0.02, 0.02, 0.02, 0.02)
+        property vector4d bars6: Qt.vector4d(0.02, 0.02, 0.02, 0.02)
+        property vector4d bars7: Qt.vector4d(0.02, 0.02, 0.02, 0.02)
+
+        fragmentShader: Qt.resolvedUrl("shaders/cover_ring.frag.qsb")
+
+        Behavior on primaryColor {
+            CAnim {}
+        }
     }
 
-    Variants {
-        id: bars
+    FrameAnimation {
+        running: root.visible
+        onTriggered: {
+            const vals = Audio.cava.values;
+            const count = vals ? Math.min(32, vals.length) : 0;
+            const alpha = 1.0 - Math.exp(-(frameTime * 1000.0) / 55.0);
+            const s = root.smoothed;
 
-        model: Array.from({
-            length: GlobalConfig.services.visualiserBars
-        }, (_, i) => i)
-
-        ShapePath {
-            id: bar
-
-            required property int modelData
-            readonly property real value: Math.max(1e-2, Math.min(1, Audio.cava.values[modelData]))
-
-            readonly property real angle: modelData * 2 * Math.PI / GlobalConfig.services.visualiserBars
-            readonly property real dist: shapeEdgeDist + value * root.maxMagnitude
-            readonly property real shapeEdgeDist: {
-                cover.shape.rotation; // Update when shape rotation changes
-                const sDist = cover.shape.distanceAtAngle(modelData * 360 / GlobalConfig.services.visualiserBars + 90);
-                return sDist + root.spacing + strokeWidth / 2;
-            }
-            readonly property real cos: Math.cos(angle)
-            readonly property real sin: Math.sin(angle)
-
-            asynchronous: true
-            capStyle: root.Tokens.rounding.scale === 0 ? ShapePath.SquareCap : ShapePath.RoundCap
-            strokeWidth: 360 / GlobalConfig.services.visualiserBars - root.Tokens.spacing.small / 4
-            strokeColor: Colours.palette.m3primary
-
-            startX: root.centerX + shapeEdgeDist * cos
-            startY: root.centerY + shapeEdgeDist * sin
-
-            PathLine {
-                x: root.centerX + bar.dist * bar.cos
-                y: root.centerY + bar.dist * bar.sin
+            for (let i = 0; i < 32; i++) {
+                const target = i < count ? Math.max(0.02, Math.min(1.0, vals[i])) : 0.02;
+                s[i] += (target - s[i]) * alpha;
             }
 
-            Behavior on strokeColor {
-                CAnim {}
-            }
+            ringShader.bars0 = Qt.vector4d(s[0], s[1], s[2], s[3]);
+            ringShader.bars1 = Qt.vector4d(s[4], s[5], s[6], s[7]);
+            ringShader.bars2 = Qt.vector4d(s[8], s[9], s[10], s[11]);
+            ringShader.bars3 = Qt.vector4d(s[12], s[13], s[14], s[15]);
+            ringShader.bars4 = Qt.vector4d(s[16], s[17], s[18], s[19]);
+            ringShader.bars5 = Qt.vector4d(s[20], s[21], s[22], s[23]);
+            ringShader.bars6 = Qt.vector4d(s[24], s[25], s[26], s[27]);
+            ringShader.bars7 = Qt.vector4d(s[28], s[29], s[30], s[31]);
         }
     }
 

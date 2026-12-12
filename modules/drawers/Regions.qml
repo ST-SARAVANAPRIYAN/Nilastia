@@ -13,8 +13,36 @@ Region {
     required property Panels panels
     required property var win
 
-    readonly property real borderThickness: win.contentItem.Config.border.thickness
+    readonly property real borderThickness: win.contentItem.Config.border.enabled ? win.contentItem.Config.border.thickness : 0
     readonly property real clampedThickness: win.contentItem.Config.border.clampedThickness
+    readonly property var config: win.contentItem.Config
+    readonly property real edgeTriggerSize: 4
+
+    function isTriggerable(cfg) {
+        if (!cfg || !cfg.enabled)
+            return false;
+        if (cfg.revealMode !== undefined && cfg.revealMode !== "")
+            return cfg.revealMode === "click" || cfg.revealMode === "hover";
+        return cfg.showOnHover ?? false;
+    }
+
+    function panelTriggerHeight(panel, cfg) {
+        if (!panel) return 0;
+        if (panel.offsetScale < 1)
+            return panel.height + root.borderThickness;
+        if (isTriggerable(cfg))
+            return Math.max(root.borderThickness, root.edgeTriggerSize);
+        return root.borderThickness;
+    }
+
+    function panelTriggerWidth(panel, cfg) {
+        if (!panel) return 0;
+        if (panel.offsetScale < 1)
+            return panel.width + root.borderThickness;
+        if (isTriggerable(cfg))
+            return Math.max(root.borderThickness, root.edgeTriggerSize);
+        return root.borderThickness;
+    }
 
     x: bar.clampedWidth + win.dragMaskPadding
     y: clampedThickness + win.dragMaskPadding
@@ -25,13 +53,13 @@ Region {
     R {
         panel: root.panels.dashboard
         y: 0
-        height: panel ? (panel.offsetScale < 1 ? panel.height + root.borderThickness : root.borderThickness) : 0
+        height: root.panelTriggerHeight(panel, root.config.dashboard)
     }
 
     R {
         panel: root.panels.launcher
         y: root.win.height - height
-        height: panel ? (panel.offsetScale < 1 ? panel.height + root.borderThickness : root.borderThickness) : 0
+        height: root.panelTriggerHeight(panel, root.config.launcher)
     }
 
     R {
@@ -53,13 +81,13 @@ Region {
 
         panel: root.panels.sidebar
         x: root.win.width - width
-        width: panel ? (panel.offsetScale < 1 ? panel.width + root.borderThickness : root.borderThickness) : 0
+        width: root.panelTriggerWidth(panel, root.config.sidebar)
     }
 
     R {
         panel: root.panels.osdWrapper
         x: root.win.width - width
-        width: panel ? (root.panels.osd.offsetScale < 1 ? panel.width + root.borderThickness : 0) + sessionRegion.width : 0
+        width: panel ? (root.panels.osd.offsetScale < 1 ? panel.width + root.borderThickness : (root.isTriggerable(root.config.osd) ? root.edgeTriggerSize : 0)) + sessionRegion.width : 0
     }
 
     R {
@@ -71,7 +99,7 @@ Region {
     R {
         panel: root.panels.utilities
         y: root.win.height - height
-        height: panel ? (panel.offsetScale < 1 ? panel.height + root.borderThickness : root.borderThickness) : 0
+        height: root.panelTriggerHeight(panel, root.config.utilities)
     }
 
     R {
@@ -86,7 +114,7 @@ Region {
         y: panel ? panel.y + root.borderThickness : 0
         width: panel ? panel.width : 0
         height: panel ? panel.height : 0
-        radius: panel ? Tokens.rounding.extraLarge : 0
+        radius: panel && panel.offsetScale < 1 ? Tokens.rounding.extraLarge : 0
         intersection: Intersection.Subtract
     }
 }

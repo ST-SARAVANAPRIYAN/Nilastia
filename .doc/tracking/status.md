@@ -638,3 +638,67 @@ This file tracks the active state of all Nilastia sub-projects and features to k
         - Bound `BackgroundEffect.blurRegion: blurRegionRef` permanently with its offscreen 1x1 anchor (`[-100, -100, 1, 1]`), ensuring Quickshell never unsets the Wayland blur region with `nullptr` (which causes Niri to fall back to fullscreen surface blur).
         - Evaluated all visual subregions (`bar`, `dashBg`, `launcherBg`, `utilsBg`, etc.) to `0` width and `0` height when `!shellBlurActive` or during sliding motion (`offsetScale >= 0.05`).
         - Completely eliminated Wayland IPC damage flooding during transitions and eradicated static blurred boxes sitting ahead of incoming drawers.
+69. **Desktop Cutout Frame Toggle, Dynamic Dimension Controls & Zero-Bezel Pass-Through:**
+    *   **C++ Configuration Extension ([`plugin/src/Nilastia/Config/borderconfig.hpp`](file:///home/saravana/projects/calestia/nilastia/plugin/src/Nilastia/Config/borderconfig.hpp)):**
+        - Added serialized `CONFIG_PROPERTY(bool, enabled, true)` to `BorderConfig`.
+        - Connected `enabledChanged` and `thicknessChanged` to `clampedThicknessChanged` signal.
+        - Updated `clampedThickness()` to return `0` when `!m_enabled` (or when `thickness == 0`), enabling true zero-margin window pass-through and exclusion removal.
+    *   **Shell Window Geometry & Inverted Rect Adaptation ([`modules/drawers/ContentWindow.qml`](file:///home/saravana/projects/calestia/nilastia/modules/drawers/ContentWindow.qml), [`plugin/src/Nilastia/Blobs/blobshape.cpp`](file:///home/saravana/projects/calestia/nilastia/plugin/src/Nilastia/Blobs/blobshape.cpp)):**
+        - Bound `borderThickness`, `borderLayoutThickness`, and `borderRounding` to evaluate to `0` when `!Config.border.enabled`.
+        - Bound `BlobInvertedRect` visibility to `root.borderThickness > 0 || root.borderRounding > 0 || bar.implicitWidth > 0`.
+        - Added `inv->isVisible()` guard in `BlobShape::prepareGroup()` so other shapes skip inverted rect SDF sampling when the cutout is disabled.
+        - Bound bar drop shadow and blur region visibility to `root.borderThickness`.
+    *   **Wayland Exclusions & Click-Through Input Mask ([`modules/drawers/Exclusions.qml`](file:///home/saravana/projects/calestia/nilastia/modules/drawers/Exclusions.qml), [`modules/drawers/Regions.qml`](file:///home/saravana/projects/calestia/nilastia/modules/drawers/Regions.qml)):**
+        - Bound `exclusiveZone: contentItem.Config.border.enabled ? contentItem.Config.border.thickness : 0` on top, right, and bottom. When disabled, application windows tile edge-to-edge with 0px margin.
+        - Bound `borderThickness: win.contentItem.Config.border.enabled ? win.contentItem.Config.border.thickness : 0` in `Regions.qml`, allowing window click-through to physical screen borders.
+    *   **Cutout Shadow Synchronization ([`modules/background/Background.qml`](file:///home/saravana/projects/calestia/nilastia/modules/background/Background.qml)):**
+        - Updated `shellCutoutShadow` visibility to automatically hide when `!Config.border.enabled || Config.border.thickness === 0`.
+    *   **Nexus Compositor Settings UI ([`modules/nexus/pages/CompositorBorders.qml`](file:///home/saravana/projects/calestia/nilastia/modules/nexus/pages/CompositorBorders.qml)):**
+        - Added dedicated "Desktop Cutout Frame" section featuring:
+          - Master toggle: "Enable desktop cutout" (`GlobalConfig.border.enabled`).
+          - Stepper: "Cutout border thickness" (0 to 50px, step 1, `GlobalConfig.border.thickness`).
+          - Stepper: "Cutout corner radius" (0 to 60px, step 2, `GlobalConfig.border.rounding`).
+          - Stepper: "Metaball blend smoothing" (0 to 40px, step 2, `GlobalConfig.border.smoothing`).
+        - Gated "Shell Cutout Shadow" controls to only display when `GlobalConfig.border.enabled && GlobalConfig.border.thickness > 0`.
+        - Dynamically adjusted `last` properties on `ToggleRow` cards for seamless Material 3 corner rounding when sections are collapsed.
+70. **Top Cutout Dent & Metaball Gap Elimination on Drawer Close:**
+    *   **Root Cause Diagnosis:**
+        - When the dashboard closed, `panels.dashboard.visible` (`visible: offsetScale < 1`) became `false`, which set `dashBg.visible` to `false`.
+        - However, `BlobShape` lacked a `visibleChanged` signal connection and an `ItemVisibleHasChanged` handler in `itemChange()`. As a result, `BlobShape` never notified `BlobGroup` when it became invisible, leaving `BlobInvertedRect` with the shape's last frame cached in GPU memory until another UI component (like an incoming notification or reopening the panel) forced a group polish.
+    *   **Unified Panel Layout Alignment ([`modules/dashboard/Wrapper.qml`](file:///home/saravana/projects/calestia/nilastia/modules/dashboard/Wrapper.qml)):**
+        - Kept drawer open/close positioning clean and consistent with all other shell panels (`sidebar`, `session`, `utilities`, `launcher`, and `clipboard`):
+          - Uses standard `anchors.topMargin: (-(nonAnimHeight || lastHeight) - 5) * offsetScale` and standard `Behavior on offsetScale { Anim {} }`.
+          - Avoids complex offsets, extra margin properties, or fragile threshold gating.
+    *   **Reactive Visibility Invalidation in BlobShape ([`plugin/src/Nilastia/Blobs/blobshape.hpp`](file:///home/saravana/projects/calestia/nilastia/plugin/src/Nilastia/Blobs/blobshape.hpp), [`plugin/src/Nilastia/Blobs/blobshape.cpp`](file:///home/saravana/projects/calestia/nilastia/plugin/src/Nilastia/Blobs/blobshape.cpp)):**
+        - Connected to `&QQuickItem::visibleChanged` and handled `ItemVisibleHasChanged` in `itemChange()`.
+        - Calls `m_group->markShapeDirty(this)` strictly when visibility changes.
+        - Excludes continuous signals like `opacityChanged` to prevent resetting `m_pendingDx` and `m_pendingDy` during 144Hz fade transitions, guaranteeing silky smooth animations without frame-by-frame jitter or cutout pops.
+71. **Zero-Cutout Non-Empty Workspace Edge Trigger Masking & Panel Interaction:**
+    *   **Root Cause Diagnosis:**
+        - When the desktop cutout is disabled (`border.enabled = false`), `borderThickness` and `clampedThickness` evaluate to `0`.
+        - On empty workspaces (`windows == 0`), `dragMaskPadding` added a 30px edge margin, leaving an interactive input strip at the top edge of the screen that received mouse clicks.
+        - On non-empty workspaces (`windows > 0`), `dragMaskPadding` drops to `0`. In `Regions.qml`, closed panels collapsed to `height: 0` or `width: 0`, leaving a 0px input mask along the display edge. All clicks and hover events passed straight through to application windows underneath, preventing the dashboard and other panels from receiving clicks.
+    *   **Dedicated Closed-Panel Edge Trigger Mask ([`modules/drawers/Regions.qml`](file:///home/saravana/projects/calestia/nilastia/modules/drawers/Regions.qml)):**
+        - Added `isTriggerable(cfg)`, `panelTriggerHeight(panel, cfg)`, and `panelTriggerWidth(panel, cfg)` with `edgeTriggerSize: 4`.
+        - When a panel is closed with `revealMode == "click"` or `"hover"` and `borderThickness == 0`, provides an exact 4px edge trigger strip strictly spanning that panel's width.
+        - Gated corner rounding (`radius: panel && panel.offsetScale < 1 ? Tokens.rounding.extraLarge : 0`), preventing 25px rounded corner distortions from eroding thin closed-panel edge trigger strips.
+        - Bound config access to `win.contentItem.Config`, eliminating unattached `Config` console warnings.
+    *   **Interactions Trigger Alignment ([`modules/drawers/Interactions.qml`](file:///home/saravana/projects/calestia/nilastia/modules/drawers/Interactions.qml)):**
+        - Aligned `inTopPanel`, `inBottomPanel`, and `inRightPanel` to check `Math.max(4, root.borderThickness + panelHeight)` instead of inactive config values.
+        - Updated click-to-close edge checks to `Math.max(4, root.borderThickness)`, enabling reliable toggle-close clicks at physical display perimeters.
+72. **Niri Animation Config Synchronization & Curated Motion Presets:**
+    *   **Full Niri 26.04 Animation Target Coverage ([`plugin/src/Nilastia/Services/compositorconfig.hpp`](file:///home/saravana/projects/calestia/nilastia/plugin/src/Nilastia/Services/compositorconfig.hpp), [`plugin/src/Nilastia/Services/compositorconfig.cpp`](file:///home/saravana/projects/calestia/nilastia/plugin/src/Nilastia/Services/compositorconfig.cpp), [`niri/config.d/60-animations.kdl`](file:///home/saravana/projects/calestia/nilastia/niri/config.d/60-animations.kdl)):**
+        - Audited Niri 26.04 animation targets and added missing controls for `horizontal-view-movement` (column strip scroll navigation), `window-movement` (window dragging and repositioning), and `overview-open-close` (workspace overview transitions).
+        - Exposed all 11 animation target properties, getters, setters, and change signals in `Compositor` C++ service singleton with debounced config writing to `60-animations.kdl`.
+    *   **Three Personality Motion Presets & Dedicated Continuous Intensity Sliders (Recalibrated Slower & Smoother):**
+        - **Smooth (Cinematic):** Soft, organic deceleration cushion ($\zeta: 0.94 \to 0.90$) with authentic luxury duration ($k: 380 \to 120$, ~340ms to ~680ms). Level 3 reaches $k \approx 290$ (~420ms) for noticeable cinematic fluidity without asymptotic freeze or epsilon cutoff snaps.
+        - **Speed (Snappy):** Clean zero-overshoot snap ($\zeta=1.00$). Calibrated between $k = 450$ (~280ms standard) and $k = 950$ (~180ms instant) for rapid tiling responsiveness without visual tearing.
+        - **Punchy (Bouncy):** Tactile spring physics with real physical weight. Lowered to $k: 320 \to 160$ and $\zeta: 0.88 \to 0.60$ for deep, visible spring rebound (~400ms to ~650ms).
+        - **Per-Preset Intensity Memory & Adaptive Slider:** Dedicated 1–10 slider inside the card that dynamically tracks each preset's intensity independently, with real-time feedback and debounced Niri reload.
+    *   **Nexus Settings UI ([`modules/nexus/pages/CompositorAnimations.qml`](file:///home/saravana/projects/calestia/nilastia/modules/nexus/pages/CompositorAnimations.qml)):**
+        - Added interactive motion preset selector buttons (`Smooth`, `Punchy`, `Speed`).
+        - Fixed `ReferenceError: Colours is not defined` runtime errors by adding missing `import qs.services`.
+        - Resolved slider freezing ("i cant slide it") by properly mapping `StyledSlider`'s normalized `0.0–1.0` position to discrete integer levels `1 + v * 9`, eliminating rounding locks at Level 1.
+        - Replaced blocking `CustomMouseArea` wrapper with non-blocking `WheelHandler`, ensuring unconstrained pointer drags while retaining mouse wheel stepping.
+        - Integrated dedicated Stepper controls for Horizontal Column Navigation, Window Movement & Drag, and Overview Mode Transitions with fine 25-step increments.
+        - Rebuilt and installed C++ plugin, updated active `~/.config/niri/config.d/60-animations.kdl`, and validated with `niri validate`.
