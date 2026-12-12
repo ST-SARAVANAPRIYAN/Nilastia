@@ -37,10 +37,22 @@ class _Theme:
     def __init__(self) -> None:
         term = os.environ.get("TERM", "")
         colorterm = os.environ.get("COLORTERM", "")
-        self.truecolor = colorterm in ("truecolor", "24bit") or (term != "linux" and "256color" in term)
+        self.is_linux_tty = term == "linux"
+        self.truecolor = colorterm in ("truecolor", "24bit") or (not self.is_linux_tty and "256color" in term)
         self.reset = "\033[0m"
         self.bold = "\033[1m"
         self.dim = "\033[2m"
+
+        if self.is_linux_tty:
+            self.tl, self.tr, self.bl, self.br = "+", "+", "+", "+"
+            self.h, self.v = "-", "|"
+            self.ptr, self.chk, self.dot = ">", "x", "*"
+            self.bar_on, self.bar_off, self.ellip = "#", ".", "..."
+        else:
+            self.tl, self.tr, self.bl, self.br = "╭", "╮", "╰", "╯"
+            self.h, self.v = "─", "│"
+            self.ptr, self.chk, self.dot = "▸", "✓", "◆"
+            self.bar_on, self.bar_off, self.ellip = "█", "░", "…"
 
         if self.truecolor:
             self.accent = "\033[38;2;203;166;247m"    # Soft mauve
@@ -74,6 +86,15 @@ BANNER = [
 ]
 
 
+BANNER_ASCII = [
+    "   _   _ ___ _        _    ____ _____ ___    _    ",
+    "  | \\ | |_ _| |      / \\  / ___|_   _|_ _|  / \\   ",
+    "  |  \\| || || |     / _ \\ \\___ \\ | |  | |  / _ \\  ",
+    "  | |\\  || || |___ / ___ \\ ___) || |  | | / ___ \\ ",
+    "  |_| \\_|___|_____/_/   \\_\\____/ |_| |___/_/   \\_\\",
+]
+
+
 def _term_size() -> tuple[int, int]:
     sz = shutil.get_terminal_size((100, 32))
     return max(60, sz.columns), max(20, sz.lines)
@@ -91,10 +112,11 @@ def _pad(text: str, width: int) -> str:
     return text + (" " * (width - vis))
 
 
-def _truncate(text: str, max_len: int) -> str:
+def _truncate(text: str, max_len: int, ellip: str = "…") -> str:
     if len(text) <= max_len:
         return text
-    return text[: max(0, max_len - 1)] + "…"
+    cut = max(0, max_len - len(ellip))
+    return text[:cut] + ellip
 
 
 class InteractiveWizard:
@@ -113,6 +135,7 @@ class InteractiveWizard:
         self.info_lines = info_lines or []
         self.t = _Theme()
         self.cursor = 0
+        self.scroll = 0
         self.confirmed = False
         self.aborted = False
         self.row_map: list[tuple[int, int]] = []  # (row_1based, item_idx or -1 for Start, -2 for Quit)
@@ -127,7 +150,7 @@ class InteractiveWizard:
         try:
             sys.stdout.write("\033[?1049h\033[?1000h\033[?1006h\033[?25l")
             sys.stdout.flush()
-            tty.setraw(fd)
+            tty.setcbreak(fd)
             self._selection_loop(fd)
         finally:
             sys.stdout.write("\033[?1000l\033[?1006l\033[?25h\033[?1049l")
@@ -207,7 +230,7 @@ class InteractiveWizard:
                     pass
 
     def _draw_selection(self) -> None:
-        cols, _rows = _term_size()
+        cols, rows = _term_size()
         w = min(cols - 2, 96)
         inner = w - 4
         t = self.t
@@ -215,11 +238,12 @@ class InteractiveWizard:
         self.row_map = []
 
         # Banner
-        for b_line in BANNER:
-            lines.append(f"  {t.accent}{t.bold}{_truncate(b_line, cols - 4)}{t.reset}")
+        banner_lines = BANNER_ASCII if t.is_linux_tty else BANNER
+        for b_line in banner_lines:
+            lines.append(f"  {t.accent}{t.bold}{_truncate(b_line, cols - 4, t.ellip)}{t.reset}")
         lines.append(
-            f"  {t.cyan}{t.bold}◆ NILASTIA {self.mode_title.upper()}{t.reset}"
-            f"  {t.muted}│ Universal Niri + Quickshell Workspace{t.reset}"
+            f"  {t.cyan}{t.bold}{t.dot} NILASTIA {self.mode_title.upper()}{t.reset}"
+            f"  {t.muted}{t.v} Universal Niri + Quickshell Workspace{t.reset}"
         )
         lines.append("")
 
@@ -230,67 +254,80 @@ class InteractiveWizard:
         env_str = f"VM ({self.profile.vm_type})" if self.profile.is_vm else "Bare Metal"
         pwr_str = self.profile.power_daemon or "none active"
 
-        lines.append(f"  {t.border}╭{'─' * (w - 2)}╮{t.reset}")
+        lines.append(f"  {t.border}{t.tl}{t.h * (w - 2)}{t.tr}{t.reset}")
         lines.append(
-            f"  {t.border}│{t.reset} "
+            f"  {t.border}{t.v}{t.reset} "
             + _pad(
-                f"{t.bold}System:{t.reset} {t.cyan}{_truncate(self.profile.distro_name, 34)}{t.reset}  "
+                f"{t.bold}System:{t.reset} {t.cyan}{_truncate(self.profile.distro_name, 34, t.ellip)}{t.reset}  "
                 f"{t.bold}PkgMgr:{t.reset} {t.green}{pkg_str}{t.reset}",
-                inner + 2,
+                inner + 1,
             )
-            + f"{t.border}│{t.reset}"
+            + f"{t.border}{t.v}{t.reset}"
         )
         lines.append(
-            f"  {t.border}│{t.reset} "
+            f"  {t.border}{t.v}{t.reset} "
             + _pad(
                 f"{t.bold}Host:{t.reset} {env_str}   "
                 f"{t.bold}Power:{t.reset} {pwr_str}   "
                 f"{t.bold}Systemd:{t.reset} {'yes' if self.profile.has_systemd else 'no'}",
-                inner + 2,
+                inner + 1,
             )
-            + f"{t.border}│{t.reset}"
+            + f"{t.border}{t.v}{t.reset}"
         )
         for info_line in self.info_lines:
             lines.append(
-                f"  {t.border}│{t.reset} "
-                + _pad(f"{t.amber}{_truncate(info_line, inner)}{t.reset}", inner + 2)
-                + f"{t.border}│{t.reset}"
+                f"  {t.border}{t.v}{t.reset} "
+                + _pad(f"{t.amber}{_truncate(info_line, inner, t.ellip)}{t.reset}", inner + 1)
+                + f"{t.border}{t.v}{t.reset}"
             )
-        lines.append(f"  {t.border}╰{'─' * (w - 2)}╯{t.reset}")
+        lines.append(f"  {t.border}{t.bl}{t.h * (w - 2)}{t.br}{t.reset}")
         lines.append("")
 
-        # Component checklist
+        # Component checklist (scroll-windowed to fit terminal height)
         lines.append(
             f"  {t.bold}Select Components & Steps{t.reset} "
-            f"{t.muted}(↑/↓ navigate · Space/Click toggle · A all · Enter start · Q quit){t.reset}"
+            f"{t.muted}(Up/Down · Space toggle · A all · Enter start · Q quit){t.reset}"
         )
-        lines.append(f"  {t.border}╭{'─' * (w - 2)}╮{t.reset}")
+        lines.append(f"  {t.border}{t.tl}{t.h * (w - 2)}{t.tr}{t.reset}")
 
-        for idx, item in enumerate(self.items):
+        avail_item_rows = max(4, rows - len(lines) - 5)
+        max_visible = max(2, avail_item_rows // 2)
+        if self.cursor < self.scroll:
+            self.scroll = self.cursor
+        elif self.cursor >= self.scroll + max_visible:
+            self.scroll = self.cursor - max_visible + 1
+
+        visible_slice = list(enumerate(self.items))[self.scroll : self.scroll + max_visible]
+        for idx, item in visible_slice:
             is_sel = idx == self.cursor
-            pointer = f"{t.accent}▸{t.reset}" if is_sel else " "
+            pointer = f"{t.accent}{t.ptr}{t.reset}" if is_sel else " "
             if item.locked:
-                box = f"{t.green}[✓]{t.reset}"
+                box = f"{t.green}[{t.chk}]{t.reset}"
                 tag = f"{t.muted}(required){t.reset}"
             elif item.enabled:
-                box = f"{t.green}[✓]{t.reset}"
+                box = f"{t.green}[{t.chk}]{t.reset}"
                 tag = ""
             else:
                 box = f"{t.muted}[ ]{t.reset}"
                 tag = ""
 
             title_part = f"{pointer} {box} {t.bold}{item.label}{t.reset} {tag}"
-            desc_part = f"      {t.muted}{_truncate(item.description, inner - 6)}{t.reset}"
+            desc_part = f"      {t.muted}{_truncate(item.description, inner - 6, t.ellip)}{t.reset}"
 
             row_num = len(lines) + 1
             self.row_map.append((row_num, idx))
             bg = t.sel_bg if is_sel else ""
-            lines.append(f"  {t.border}│{t.reset}{bg} {_pad(title_part, inner)} {t.reset}{t.border}│{t.reset}")
+            lines.append(f"  {t.border}{t.v}{t.reset}{bg} {_pad(title_part, inner)} {t.reset}{t.border}{t.v}{t.reset}")
             self.row_map.append((row_num + 1, idx))
-            lines.append(f"  {t.border}│{t.reset}{bg} {_pad(desc_part, inner)} {t.reset}{t.border}│{t.reset}")
+            lines.append(f"  {t.border}{t.v}{t.reset}{bg} {_pad(desc_part, inner)} {t.reset}{t.border}{t.v}{t.reset}")
 
-        lines.append(f"  {t.border}╰{'─' * (w - 2)}╯{t.reset}")
-        lines.append("")
+        lines.append(f"  {t.border}{t.bl}{t.h * (w - 2)}{t.br}{t.reset}")
+        if len(self.items) > max_visible:
+            lines.append(
+                f"  {t.muted}Showing {self.scroll + 1}-{min(len(self.items), self.scroll + max_visible)} of {len(self.items)} items{t.reset}"
+            )
+        else:
+            lines.append("")
 
         btn_row = len(lines) + 1
         self.row_map.append((btn_row, -1))
@@ -299,7 +336,7 @@ class InteractiveWizard:
             f"{t.muted}[ Q ] Cancel{t.reset}"
         )
 
-        sys.stdout.write("\033[H\033[J" + "\n".join(lines))
+        sys.stdout.write("\033[H\033[J" + "\r\n".join(lines))
         sys.stdout.flush()
 
 
@@ -327,12 +364,12 @@ def run_steps_with_tui(
         pct = int((done_count / max(1, len(steps))) * 100)
         bar_w = max(20, min(40, inner - 20))
         filled = int((pct / 100) * bar_w)
-        bar = f"{t.accent}{'█' * filled}{t.border}{'░' * (bar_w - filled)}{t.reset}"
+        bar = f"{t.accent}{t.bar_on * filled}{t.border}{t.bar_off * (bar_w - filled)}{t.reset}"
 
         out: list[str] = [
-            f"  {t.cyan}{t.bold}◆ NILASTIA {title.upper()}{t.reset}   [{bar}] {t.bold}{pct:3d}%{t.reset}",
+            f"  {t.cyan}{t.bold}{t.dot} NILASTIA {title.upper()}{t.reset}   [{bar}] {t.bold}{pct:3d}%{t.reset}",
             "",
-            f"  {t.border}╭{'─' * (w - 2)}╮{t.reset}",
+            f"  {t.border}{t.tl}{t.h * (w - 2)}{t.tr}{t.reset}",
         ]
         for idx, s in enumerate(steps):
             if s.status == "done":
@@ -348,24 +385,24 @@ def run_steps_with_tui(
             else:
                 badge = f"{t.muted}[WAIT]{t.reset}"
 
-            pointer = f"{t.accent}▸{t.reset}" if idx == active_idx else " "
-            detail = f" {t.muted}— {_truncate(s.detail, 32)}{t.reset}" if s.detail else ""
+            pointer = f"{t.accent}{t.ptr}{t.reset}" if idx == active_idx else " "
+            detail = f" {t.muted}- {_truncate(s.detail, 32, t.ellip)}{t.reset}" if s.detail else ""
             row_txt = f"{pointer} {badge} {s.label}{detail}"
-            out.append(f"  {t.border}│{t.reset} {_pad(row_txt, inner + 2)}{t.border}│{t.reset}")
+            out.append(f"  {t.border}{t.v}{t.reset} {_pad(row_txt, inner + 1)}{t.border}{t.v}{t.reset}")
 
-        out.append(f"  {t.border}╰{'─' * (w - 2)}╯{t.reset}")
+        out.append(f"  {t.border}{t.bl}{t.h * (w - 2)}{t.br}{t.reset}")
 
         # Live log viewport
         avail_logs = max(4, rows - len(out) - 5)
         out.append(f"  {t.muted}Live Output:{t.reset}")
-        out.append(f"  {t.border}╭{'─' * (w - 2)}╮{t.reset}")
+        out.append(f"  {t.border}{t.tl}{t.h * (w - 2)}{t.tr}{t.reset}")
         tail = log_buffer[-avail_logs:]
         for l_idx in range(avail_logs):
             txt = tail[l_idx] if l_idx < len(tail) else ""
-            out.append(f"  {t.border}│{t.reset} {_pad(t.muted + _truncate(txt, inner) + t.reset, inner + 2)}{t.border}│{t.reset}")
-        out.append(f"  {t.border}╰{'─' * (w - 2)}╯{t.reset}")
+            out.append(f"  {t.border}{t.v}{t.reset} {_pad(t.muted + _truncate(txt, inner, t.ellip) + t.reset, inner + 1)}{t.border}{t.v}{t.reset}")
+        out.append(f"  {t.border}{t.bl}{t.h * (w - 2)}{t.br}{t.reset}")
 
-        sys.stdout.write("\033[H\033[J" + "\n".join(out))
+        sys.stdout.write("\033[H\033[J" + "\r\n".join(out))
         sys.stdout.flush()
 
     if interactive:
