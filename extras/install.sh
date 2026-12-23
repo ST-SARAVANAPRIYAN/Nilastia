@@ -20,6 +20,7 @@ echo "=== Nilastia Bootstrapper ==="
 if ! command -v git >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1 || ! command -v cmake >/dev/null 2>&1; then
     if command -v pacman >/dev/null 2>&1; then
         sudo pacman -Syu --needed --noconfirm git python cmake base-devel
+        export NILASTIA_DB_SYNCED=1
     elif command -v dnf >/dev/null 2>&1; then
         sudo dnf install -y git python3 cmake gcc-c++
     else
@@ -37,7 +38,7 @@ else
     else
         echo "Cloning Nilastia into $TARGET_DIR..."
         mkdir -p "$(dirname "$TARGET_DIR")"
-        git clone "$REPO_URL" "$TARGET_DIR"
+        git clone --depth 1 "$REPO_URL" "$TARGET_DIR"
     fi
     REPO_DIR="$TARGET_DIR"
 fi

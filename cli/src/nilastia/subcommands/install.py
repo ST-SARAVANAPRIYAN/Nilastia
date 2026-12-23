@@ -296,7 +296,8 @@ class Command:
                     elif pkg not in aur:
                         aur.append(pkg)
                 if repo_pkgs:
-                    cmd = ["sudo", "pacman", "-Syu", "--needed", "--noconfirm"]
+                    pac_flag = "-S" if os.environ.get("NILASTIA_DB_SYNCED") == "1" else "-Syu"
+                    cmd = ["sudo", "pacman", pac_flag, "--needed", "--noconfirm"]
                     cmd.extend(repo_pkgs)
                     stream_command(cmd, log_cb)
                 else:
