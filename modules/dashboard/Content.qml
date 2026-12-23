@@ -1,8 +1,10 @@
 pragma ComponentBehavior: Bound
 
+import "../drawers" as Drawers
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Services.UPower
 import Quickshell.Widgets
 import Nilastia
 import Nilastia.Config
@@ -126,10 +128,21 @@ Item {
         required property var modelData
 
         readonly property bool shouldBeActive: pane.index === view.currentIndex
+        readonly property real slideProgress: parent && parent.width > 0 ? Math.min(1, Math.abs(x) / parent.width) : 0
 
         active: true
         asynchronous: false
         visible: opacity > 0
+
+        layer.enabled: visible && slideProgress > 0.01 && slideProgress < 0.99
+            && GlobalConfig.appearance.motionBlur.enabled
+            && !(GlobalConfig.appearance.motionBlur.disableOnBattery && UPower.onBattery)
+        layer.smooth: true
+        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * 0.75)), Math.max(1, Math.ceil(height * 0.75)))
+        layer.effect: Drawers.MotionBlur {
+            progress: pane.slideProgress
+            axis: Qt.point(1, 0)
+        }
 
         anchors.top: parent.top
         anchors.bottom: parent.bottom
@@ -148,15 +161,15 @@ Item {
 
         Behavior on x {
             Anim {
-                duration: 300
-                easing.type: Easing.OutCubic
+                duration: 330
+                easing.type: Easing.OutQuart
             }
         }
 
         Behavior on opacity {
             Anim {
-                duration: 260
-                easing.type: Easing.OutCubic
+                duration: 280
+                easing.type: Easing.OutQuart
             }
         }
     }

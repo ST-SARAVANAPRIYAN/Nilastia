@@ -227,6 +227,37 @@ PageBase {
             onMoved: v => Compositor.saveValue("animations_slowdown", parseFloat(v.toFixed(1)))
         }
 
+        // Shell Motion Blur
+        SectionHeader {
+            text: qsTr("Shell Motion Blur")
+        }
+
+        ToggleRow {
+            first: true
+            last: !GlobalConfig.appearance.motionBlur.enabled
+            text: qsTr("Enable directional motion blur")
+            subtext: qsTr("Lightweight velocity-based directional blur during drawer slides")
+            checked: GlobalConfig.appearance.motionBlur.enabled
+            onToggled: GlobalConfig.appearance.motionBlur.enabled = checked
+        }
+
+        SliderRow {
+            visible: GlobalConfig.appearance.motionBlur.enabled
+            label: qsTr("Motion blur intensity")
+            value: (GlobalConfig.appearance.motionBlur.strength - 0.1) / 0.9
+            valueLabel: Math.round(GlobalConfig.appearance.motionBlur.strength * 100) + "%"
+            onMoved: v => GlobalConfig.appearance.motionBlur.strength = parseFloat((0.1 + v * 0.9).toFixed(2))
+        }
+
+        ToggleRow {
+            last: true
+            visible: GlobalConfig.appearance.motionBlur.enabled
+            text: qsTr("Disable on battery power")
+            subtext: qsTr("Automatically skip offscreen blur layers when unplugged")
+            checked: GlobalConfig.appearance.motionBlur.disableOnBattery
+            onToggled: GlobalConfig.appearance.motionBlur.disableOnBattery = checked
+        }
+
         // Workspace Transitions
         SectionHeader {
             text: qsTr("Workspace Switching")

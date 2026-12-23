@@ -23,10 +23,10 @@ NumberAnimation {
 
     duration: {
         if (type === Anim.StandardSmall || type === Anim.EmphasizedSmall || type === Anim.FastSpatial || type === Anim.FastEffects)
-            return 200;
+            return 220;
         if (type === Anim.Standard || type === Anim.Emphasized || type === Anim.DefaultSpatial || type === Anim.DefaultEffects)
-            return 300;
-        return 350;
+            return 320;
+        return 380;
     }
-    easing.type: Easing.OutCubic
+    easing.type: Easing.OutQuart
 }

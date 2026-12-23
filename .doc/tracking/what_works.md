@@ -1940,6 +1940,56 @@ cat ~/.config/niri/config.d/60-animations.kdl
 niri validate
 ```
 
+---
+
+## 🇯🇵 Material 3 IME Candidate Panel Plugin (`saravana/imepanel`)
+
+### What Works
+* **Native Rust `kimpanel` D-Bus Daemon ([`daemon/src/main.rs`](file:///home/saravana/projects/calestia/nilastia-imepanel-plugin/daemon/src/main.rs)):**
+  - Claims `org.kde.impanel` and `org.kde.impanel2` on the session D-Bus so `fcitx5`'s `kimpanel` addon automatically suppresses `classicui` and streams live preedit, auxiliary text, candidate lists, and cursor coordinates.
+  - Loads **297,708 JMdict English gloss entries** from `~/.local/share/nilastia/ime-jmdict.tsv` into an in-memory `HashMap` for O(1) homophone meaning lookup.
+* **Material 3 Animated Candidate Overlay ([`Overlay.qml`](file:///home/saravana/projects/calestia/nilastia-imepanel-plugin/Overlay.qml)):**
+  - Non-focus-stealing `PanelWindow` on `WlrLayer.Overlay` (`WlrKeyboardFocus.None`).
+  - Supports **Vertical Card** (with inline English glosses) and **Horizontal Pill** (with active-candidate gloss subtitle), click-to-select, scroll-wheel paging, and cursor-tracking with `bottom-center` / `top-center` Wayland fallback.
+* **JMdict Indexer & Mozc Tuning ([`backend/setup_ime.py`](file:///home/saravana/projects/calestia/nilastia-imepanel-plugin/backend/setup_ime.py)):**
+  - Downloads `JMdict_e.gz` (`http://ftp.edrdg.org/pub/Nihongo/JMdict_e.gz`), builds `~/.local/share/nilastia/ime-jmdict.tsv`, and configures `fcitx5-mozc` (`~/.config/fcitx5/conf/mozc.conf`) with `ExpandMode=Always` and `DefaultPageSize=9`.
+* **Nexus Store Registration:**
+  - Registered `saravana/imepanel` in [`PluginsPage.qml`](file:///home/saravana/projects/calestia/nilastia/modules/nexus/pages/PluginsPage.qml) and installed via hardlinks in `~/.local/share/nilastia/plugins/saravana.imepanel`.
+
+### How to Test / Run
+```bash
+# 1. Verify org.kde.impanel and fcitx5 kimpanel are on session D-Bus:
+busctl --user list | grep -E "impanel|fcitx"
+
+# 2. Check daemon loaded JMdict glosses cleanly:
+journalctl --user -u niri-nilastia-shell.service -n 50 --no-pager | grep -i imepanel
+
+# 3. Switch to Japanese input (Ctrl+Space / Super+Space / status icon) and type in any text field.
+```
+
+---
+
+## ✨ 60Hz-Friendly Shell Animation Curves (`Anim.qml` & Drawers)
+
+### What Works
+* **Silkier Deceleration Curves ([`components/Anim.qml`](file:///home/saravana/projects/calestia/nilastia/components/Anim.qml)):**
+  - Upgraded base animation curve from `Easing.OutCubic` to `Easing.OutQuart` with calibrated durations (`220ms` fast, `320ms` default, `380ms` slow) so 60Hz frame steps glide smoothly into rest without FBO stalls or waking the discrete GPU.
+* **Synchronized Drawer Slides & Directional Motion Blur:**
+  - Updated `offsetScale` curves across [`modules/dashboard/Wrapper.qml`](file:///home/saravana/projects/calestia/nilastia/modules/dashboard/Wrapper.qml) (`330ms`, `OutQuart`), [`modules/launcher/Wrapper.qml`](file:///home/saravana/projects/calestia/nilastia/modules/launcher/Wrapper.qml), [`modules/utilities/Wrapper.qml`](file:///home/saravana/projects/calestia/nilastia/modules/utilities/Wrapper.qml), and [`modules/clipboard/Wrapper.qml`](file:///home/saravana/projects/calestia/nilastia/modules/clipboard/Wrapper.qml) (`360ms`, `OutQuart`), while keeping `PanelBg` (`BlobRect`) metaball coordinates locked to drawer geometry.
+  - Added [`modules/drawers/shaders/motion_blur.frag`](file:///home/saravana/projects/calestia/nilastia/modules/drawers/shaders/motion_blur.frag) (compiled to `motion_blur.frag.qsb`) and [`modules/drawers/MotionBlur.qml`](file:///home/saravana/projects/calestia/nilastia/modules/drawers/MotionBlur.qml): a 5-tap centered directional velocity blur shader applied at 0.75× FBO scale across all drawer wrappers, Dashboard tab transitions, Taskbar/popout slides ([`BarWrapper.qml`](file:///home/saravana/projects/calestia/nilastia/modules/bar/BarWrapper.qml), [`ClipWrapper.qml`](file:///home/saravana/projects/calestia/nilastia/modules/bar/popouts/ClipWrapper.qml)), and flick/scroll containers ([`StyledListView.qml`](file:///home/saravana/projects/calestia/nilastia/components/containers/StyledListView.qml), [`StyledFlickable.qml`](file:///home/saravana/projects/calestia/nilastia/components/containers/StyledFlickable.qml))—active strictly while moving (0 MB FBO RAM at rest).
+  - Exposed `GlobalConfig.appearance.motionBlur` (`enabled`, `strength`, `disableOnBattery`) in [`appearanceconfig.hpp`](file:///home/saravana/projects/calestia/nilastia/plugin/src/Nilastia/Config/appearanceconfig.hpp) with live controls under **Nexus → Compositor → Animations → Shell Motion Blur**.
+
+### How to Test / Run
+```bash
+# Toggle Dashboard, Launcher, Sidebar, Utilities, or Clipboard at 60Hz and observe the slide deceleration.
+qmllint /home/saravana/projects/calestia/nilastia/components/Anim.qml \
+        /home/saravana/projects/calestia/nilastia/modules/dashboard/Wrapper.qml \
+        /home/saravana/projects/calestia/nilastia/modules/launcher/Wrapper.qml \
+        /home/saravana/projects/calestia/nilastia/modules/utilities/Wrapper.qml \
+        /home/saravana/projects/calestia/nilastia/modules/clipboard/Wrapper.qml
+```
+
+
 
 
 

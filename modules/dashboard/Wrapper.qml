@@ -1,6 +1,8 @@
 pragma ComponentBehavior: Bound
 
+import "../drawers" as Drawers
 import QtQuick
+import Quickshell.Services.UPower
 import Quickshell
 import Nilastia
 import Nilastia.Config
@@ -45,8 +47,8 @@ Item {
 
     Behavior on offsetScale {
         Anim {
-            duration: 280
-            easing.type: Easing.OutCubic
+            duration: 330
+            easing.type: Easing.OutQuart
         }
     }
 
@@ -57,6 +59,17 @@ Item {
         anchors.bottom: parent.bottom
 
         active: root.shouldBeActive || root.visible
+
+        layer.enabled: root.visible
+            && root.offsetScale > 0 && root.offsetScale < 1
+            && GlobalConfig.appearance.motionBlur.enabled
+            && !(GlobalConfig.appearance.motionBlur.disableOnBattery && UPower.onBattery)
+        layer.smooth: true
+        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * 0.75)), Math.max(1, Math.ceil(height * 0.75)))
+        layer.effect: Drawers.MotionBlur {
+            progress: root.offsetScale
+            axis: Qt.point(0, 1)
+        }
 
         sourceComponent: Content {
             screenState: root.screenState

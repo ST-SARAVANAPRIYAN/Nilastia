@@ -2,8 +2,11 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Services.UPower
+import Nilastia.Config
 import qs.components
 import qs.modules.bar.popouts // Need to import this module so the Wrapper type is the same as others
+import qs.modules.drawers as Drawers
 
 Item {
     id: root
@@ -61,5 +64,15 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         anchors.left: parent.left
         anchors.leftMargin: (-implicitWidth - 5) * root.offsetScale
+
+        layer.enabled: root.visible && root.offsetScale > 0 && root.offsetScale < 1
+            && GlobalConfig.appearance.motionBlur.enabled
+            && !(GlobalConfig.appearance.motionBlur.disableOnBattery && UPower.onBattery)
+        layer.smooth: true
+        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * 0.75)), Math.max(1, Math.ceil(height * 0.75)))
+        layer.effect: Drawers.MotionBlur {
+            progress: root.offsetScale
+            axis: Qt.point(1, 0)
+        }
     }
 }

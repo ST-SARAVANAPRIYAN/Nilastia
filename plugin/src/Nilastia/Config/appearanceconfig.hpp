@@ -331,6 +331,19 @@ public:
         : ConfigObject(parent) {}
 };
 
+class AppearanceMotionBlur : public ConfigObject {
+    Q_OBJECT
+    QML_ANONYMOUS
+
+    CONFIG_GLOBAL_PROPERTY(bool, enabled, true)
+    CONFIG_GLOBAL_PROPERTY(qreal, strength, 0.55)
+    CONFIG_GLOBAL_PROPERTY(bool, disableOnBattery, false)
+
+public:
+    explicit AppearanceMotionBlur(QObject* parent = nullptr)
+        : ConfigObject(parent) {}
+};
+
 class AppearanceConfig : public ConfigObject {
     Q_OBJECT
     QML_ANONYMOUS
@@ -344,6 +357,7 @@ class AppearanceConfig : public ConfigObject {
     CONFIG_SUBOBJECT(AppearanceTransparency, transparency)
     CONFIG_SUBOBJECT(AppearanceShellShadow, shellShadow)
     CONFIG_SUBOBJECT(AppearanceCutoutShadow, cutoutShadow)
+    CONFIG_SUBOBJECT(AppearanceMotionBlur, motionBlur)
 
 public:
     explicit AppearanceConfig(QObject* parent = nullptr)
@@ -355,7 +369,8 @@ public:
         , m_anim(new AppearanceAnim(this))
         , m_transparency(new AppearanceTransparency(this))
         , m_shellShadow(new AppearanceShellShadow(this))
-        , m_cutoutShadow(new AppearanceCutoutShadow(this)) {}
+        , m_cutoutShadow(new AppearanceCutoutShadow(this))
+        , m_motionBlur(new AppearanceMotionBlur(this)) {}
 };
 
 } // namespace nilastia::config
