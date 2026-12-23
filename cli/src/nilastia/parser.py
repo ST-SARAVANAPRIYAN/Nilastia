@@ -196,6 +196,8 @@ def parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     install_parser.add_argument("--skip-packages", action="store_true", help="skip distro package installation")
     install_parser.add_argument("--no-tui", action="store_true", help="use plain terminal output instead of interactive TUI")
     install_parser.add_argument("--noconfirm", action="store_true", help="use defaults for all prompts without TUI")
+    install_parser.add_argument("--minimal", action="store_true", help="install core desktop only (optional extras offered on first login)")
+    install_parser.add_argument("--extras", action="store_true", help="install optional essentials only (used by first-run onboarding)")
 
     # Create parser for update opts
     update_parser = command_parser.add_parser("update", help="update and rebuild Nilastia workspace")

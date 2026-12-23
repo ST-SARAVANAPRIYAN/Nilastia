@@ -39,12 +39,14 @@ class Command:
         noconfirm = bool(getattr(self.args, "noconfirm", False))
         no_tui = bool(getattr(self.args, "no_tui", False))
         skip_pkgs = bool(getattr(self.args, "skip_packages", False))
+        minimal = bool(getattr(self.args, "minimal", False))
+        extras = bool(getattr(self.args, "extras", False))
         preferred_aur = getattr(self.args, "aur_helper", None)
 
         profile = detect_system(preferred_aur=preferred_aur)
         root = repo_root()
 
-        items = self._build_checklist(profile, skip_pkgs=skip_pkgs)
+        items = self._build_checklist(profile, skip_pkgs=skip_pkgs, minimal=minimal, extras=extras)
         info_lines: list[str] = []
         if profile.power_daemon:
             info_lines.append(
@@ -86,14 +88,28 @@ class Command:
         )
 
         self._save_state(root, profile, selected_ids)
+        marker = Path.home() / ".local" / "state" / "nilastia" / "minimal_pending"
+        if minimal and not errors:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("1\n")
+        elif not minimal and not errors and marker.exists():
+            marker.unlink(missing_ok=True)
         self._print_summary(steps, errors)
 
-    def _build_checklist(self, profile: SystemProfile, skip_pkgs: bool) -> list[ChecklistItem]:
+    def _build_checklist(
+        self,
+        profile: SystemProfile,
+        skip_pkgs: bool,
+        minimal: bool = False,
+        extras: bool = False,
+    ) -> list[ChecklistItem]:
         items: list[ChecklistItem] = []
 
         if not skip_pkgs and profile.pkg_manager in ("pacman", "dnf"):
             for group in PACKAGE_GROUPS:
-                enabled = group.default_enabled
+                if extras and group.required:
+                    continue
+                enabled = group.required if minimal else group.default_enabled
                 if group.id == "power_daemon" and profile.power_daemon:
                     enabled = False
                 if group.id == "greeter" and profile.display_manager and profile.display_manager != "greetd":
@@ -106,9 +122,12 @@ class Command:
                         label=group.title,
                         description=group.description,
                         enabled=enabled,
-                        locked=group.required,
+                        locked=group.required and not extras,
                     )
                 )
+
+        if extras:
+            return items
 
         items.extend(
             [
@@ -298,6 +317,19 @@ class Command:
         if missing:
             log_cb(f"Missing binaries in PATH: {', '.join(missing)}")
             raise RuntimeError(f"Missing required binaries: {', '.join(missing)}")
+
+        qs_check = subprocess.run(["quickshell", "--version"], capture_output=True, text=True)
+        qs_out = (qs_check.stdout or "") + (qs_check.stderr or "")
+        if qs_check.returncode != 0 or "must be rebuilt" in qs_out:
+            log_cb("Detected Qt ABI mismatch in quickshell; rebuilding quickshell-git...")
+            aur = shutil.which("yay") or shutil.which("paru")
+            if aur:
+                rc = stream_command([aur, "-S", "--rebuild", "--noconfirm", "quickshell-git"], log_cb, check=False)
+                if rc != 0:
+                    log_cb("Warning: quickshell-git rebuild failed; shell may crash until rebuilt against current Qt.")
+            else:
+                log_cb("Warning: quickshell needs rebuild against current Qt (install quickshell-git from AUR).")
+
         log_cb("All required build & runtime binaries found in PATH.")
 
     def _step_build_and_link(self, root: Path, log_cb: Callable[[str], None]) -> None:
@@ -453,6 +485,13 @@ class Command:
             nm_res = subprocess.run(["systemctl", "is-enabled", "--quiet", "NetworkManager"], capture_output=True)
             if nm_res.returncode != 0:
                 stream_command(["sudo", "systemctl", "enable", "NetworkManager"], log_cb, check=False)
+            nw_res = subprocess.run(
+                ["systemctl", "is-enabled", "--quiet", "systemd-networkd-wait-online"],
+                capture_output=True,
+            )
+            if nw_res.returncode == 0:
+                log_cb("Disabling systemd-networkd-wait-online to prevent boot hangs alongside NetworkManager...")
+                stream_command(["sudo", "systemctl", "disable", "systemd-networkd-wait-online"], log_cb, check=False)
 
     def _step_greeter(self, root: Path, profile: SystemProfile, log_cb: Callable[[str], None]) -> None:
         if not profile.has_systemd:

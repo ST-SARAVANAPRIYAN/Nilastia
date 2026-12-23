@@ -42,8 +42,21 @@ else
 fi
 
 chmod +x "$REPO_DIR/setup" "$REPO_DIR/bin/nilastia" "$REPO_DIR/cli/bin/nilastia"
+INSTALL_ARGS=()
+HAS_MODE=0
+for arg in "$@"; do
+    case "$arg" in
+        --minimal|--extras) HAS_MODE=1; INSTALL_ARGS+=("$arg") ;;
+        --full) HAS_MODE=1 ;;
+        *) INSTALL_ARGS+=("$arg") ;;
+    esac
+done
+if [ "$HAS_MODE" -eq 0 ] && [ ! -t 0 ]; then
+    INSTALL_ARGS=("--minimal" "${INSTALL_ARGS[@]}")
+fi
+
 if [ ! -t 0 ] && [ -r /dev/tty ]; then
-    exec "$REPO_DIR/setup" install "$@" < /dev/tty
+    exec "$REPO_DIR/setup" install "${INSTALL_ARGS[@]}" < /dev/tty
 else
-    exec "$REPO_DIR/setup" install "$@"
+    exec "$REPO_DIR/setup" install "${INSTALL_ARGS[@]}"
 fi

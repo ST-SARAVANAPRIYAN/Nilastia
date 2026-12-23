@@ -1,6 +1,9 @@
 #!/bin/bash
 export PATH="$HOME/.local/bin:$PATH"
-export LC_CTYPE="en_IN.UTF-8"
+if [ "$(locale charmap 2>/dev/null)" != "UTF-8" ]; then
+    export LC_ALL="C.UTF-8"
+    export LANG="C.UTF-8"
+fi
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export QML2_IMPORT_PATH="$DIR/build/install/lib/qt6/qml"
 

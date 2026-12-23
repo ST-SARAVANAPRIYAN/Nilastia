@@ -36,6 +36,7 @@ ShellRoot {
     }
 
     ConfigToasts {}
+    OnboardingPrompt {}
     Shortcuts {}
     BatteryMonitor {}
     IdleMonitors {
