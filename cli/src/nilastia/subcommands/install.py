@@ -124,7 +124,7 @@ class Command:
             for group in PACKAGE_GROUPS:
                 if extras and group.required:
                     continue
-                enabled = group.required if minimal else group.default_enabled
+                enabled = (group.required or group.id == "greeter") if minimal else group.default_enabled
                 if group.id == "power_daemon" and profile.power_daemon:
                     enabled = False
                 if group.id == "greeter" and profile.display_manager and profile.display_manager != "greetd":
@@ -178,7 +178,7 @@ class Command:
                     id="step:greeter",
                     label="Configure Nilastia Greeter (greetd)",
                     description="Install nilastia-greeter & enable greetd.service for graphical login",
-                    enabled=(not minimal) and profile.has_systemd and (profile.display_manager in (None, "greetd")),
+                    enabled=profile.has_systemd and (profile.display_manager in (None, "greetd")),
                     locked=False,
                 ),
             ]
@@ -333,12 +333,34 @@ class Command:
             log_cb(f"Missing binaries in PATH: {', '.join(missing)}")
             raise RuntimeError(f"Missing required binaries: {', '.join(missing)}")
 
-        qs_check = subprocess.run(["quickshell", "--version"], capture_output=True, text=True)
-        qs_out = (qs_check.stdout or "") + (qs_check.stderr or "")
-        if qs_check.returncode != 0 or "must be rebuilt" in qs_out:
-            log_cb("Detected Qt ABI mismatch in quickshell; rebuilding quickshell-git...")
+        qs_env = os.environ.copy()
+        qs_env["QT_QPA_PLATFORM"] = "offscreen"
+        try:
+            qs_check = subprocess.run(["quickshell"], env=qs_env, capture_output=True, text=True, timeout=3)
+            qs_out = (qs_check.stdout or "") + (qs_check.stderr or "")
+            qs_crashed = qs_check.returncode < 0
+        except subprocess.TimeoutExpired as exc:
+            qs_out = (exc.stdout or "") + (exc.stderr or "") if isinstance(exc.stdout, str) else ""
+            qs_crashed = False
+
+        if qs_crashed or "must be rebuilt" in qs_out:
+            log_cb("Detected Qt ABI mismatch in quickshell; switching to rebuilt quickshell-git from AUR...")
             aur = shutil.which("yay") or shutil.which("paru")
+            if not aur and shutil.which("pacman"):
+                log_cb("Bootstrapping yay-bin to rebuild quickshell-git...")
+                yay_tmp = Path("/tmp/nilastia-yay-bin")
+                if yay_tmp.exists():
+                    shutil.rmtree(yay_tmp)
+                stream_command(
+                    ["git", "clone", "--depth", "1", "https://aur.archlinux.org/yay-bin.git", str(yay_tmp)],
+                    log_cb,
+                )
+                stream_command(["makepkg", "-si", "--noconfirm"], log_cb, cwd=str(yay_tmp))
+                shutil.rmtree(yay_tmp, ignore_errors=True)
+                aur = shutil.which("yay")
             if aur:
+                if subprocess.run(["pacman", "-Q", "quickshell"], capture_output=True).returncode == 0:
+                    stream_command(["sudo", "pacman", "-Rdd", "--noconfirm", "quickshell"], log_cb, check=False)
                 rc = stream_command([aur, "-S", "--rebuild", "--noconfirm", "quickshell-git"], log_cb, check=False)
                 if rc != 0:
                     log_cb("Warning: quickshell-git rebuild failed; shell may crash until rebuilt against current Qt.")
