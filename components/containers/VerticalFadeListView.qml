@@ -25,7 +25,8 @@ StyledListView {
     flickableDirection: Flickable.VerticalFlick
     orientation: ListView.Vertical
 
-    layer.enabled: true
+    layer.enabled: visible && (topFadeOpacity < 1 || bottomFadeOpacity < 1)
+    layer.textureSize: Qt.size(0, 0)
     layer.effect: Mask {
         maskSource: mask
 
@@ -34,7 +35,7 @@ StyledListView {
 
             anchors.fill: parent
             visible: false
-            layer.enabled: true
+            layer.enabled: root.layer.enabled
 
             gradient: Gradient {
                 orientation: Gradient.Vertical

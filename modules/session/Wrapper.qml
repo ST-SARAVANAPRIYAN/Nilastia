@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell.Services.UPower
 import Nilastia.Config
 import qs.components
+import qs.services
 
 Item {
     id: root
@@ -43,10 +44,9 @@ Item {
 
         layer.enabled: root.visible
             && root.offsetScale > 0 && root.offsetScale < 1
-            && GlobalConfig.appearance.motionBlur.enabled
-            && !(GlobalConfig.appearance.motionBlur.disableOnBattery && UPower.onBattery)
+            && ShellState.motionBlurAllowed
         layer.smooth: true
-        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * 0.75)), Math.max(1, Math.ceil(height * 0.75)))
+        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * ShellState.motionBlurFboScale)), Math.max(1, Math.ceil(height * ShellState.motionBlurFboScale)))
         layer.effect: Drawers.MotionBlur {
             progress: root.offsetScale
             axis: Qt.point(1, 0)

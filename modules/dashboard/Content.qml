@@ -11,6 +11,7 @@ import Nilastia.Config
 import Nilastia.Plugins
 import qs.components
 import qs.components.filedialog
+import qs.services
 
 Item {
     id: root
@@ -63,8 +64,8 @@ Item {
         return allTabs.filter(tab => tab.enabled);
     }
 
-    readonly property real nonAnimWidth: view.implicitWidth + viewWrapper.anchors.margins * 2
-    readonly property real nonAnimHeight: tabs.implicitHeight + tabs.anchors.topMargin + view.implicitHeight + viewWrapper.anchors.margins * 2
+    readonly property real nonAnimWidth: dashboardTabs.length > 0 ? view.implicitWidth + viewWrapper.anchors.margins * 2 : 0
+    readonly property real nonAnimHeight: dashboardTabs.length > 0 ? tabs.implicitHeight + tabs.anchors.topMargin + view.implicitHeight + viewWrapper.anchors.margins * 2 : 0
 
     implicitWidth: nonAnimWidth
     implicitHeight: nonAnimHeight
@@ -116,6 +117,11 @@ Item {
                     values: root.dashboardTabs
                 }
 
+                onCountChanged: {
+                    if (root.screenState.dashboardTab >= count)
+                        root.screenState.dashboardTab = Math.max(0, count - 1);
+                }
+
                 delegate: PaneLoader {}
             }
         }
@@ -135,10 +141,9 @@ Item {
         visible: opacity > 0
 
         layer.enabled: visible && slideProgress > 0.01 && slideProgress < 0.99
-            && GlobalConfig.appearance.motionBlur.enabled
-            && !(GlobalConfig.appearance.motionBlur.disableOnBattery && UPower.onBattery)
+            && ShellState.motionBlurAllowed
         layer.smooth: true
-        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * 0.75)), Math.max(1, Math.ceil(height * 0.75)))
+        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * ShellState.motionBlurFboScale)), Math.max(1, Math.ceil(height * ShellState.motionBlurFboScale)))
         layer.effect: Drawers.MotionBlur {
             progress: pane.slideProgress
             axis: Qt.point(1, 0)

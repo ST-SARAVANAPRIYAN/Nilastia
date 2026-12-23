@@ -61,22 +61,16 @@ void CUtils::saveItem(QQuickItem* target, const QUrl& path, const QRect& rect, Q
 
     QObject::connect(grabResult.data(), &QQuickItemGrabResult::ready, this,
         [grabResult, scaledRect, path, onSaved, onFailed, this]() {
-            const auto future = QtConcurrent::run([=]() {
-                QImage image = grabResult->image();
-
-                if (scaledRect.isValid()) {
-                    image = image.copy(scaledRect);
-                }
-
-                const QString file = path.toLocalFile();
-                const QString parent = QFileInfo(file).absolutePath();
-                return QDir().mkpath(parent) && image.save(file);
+            const auto future = QtConcurrent::run([image = grabResult->image(), scaledRect, file = path.toLocalFile()]() {
+                const auto img = scaledRect.isValid() ? image.copy(scaledRect) : image;
+                const auto parent = QFileInfo(file).absolutePath();
+                return QDir().mkpath(parent) && img.save(file);
             });
 
             auto* watcher = new QFutureWatcher<bool>(this);
             auto* engine = qmlEngine(this);
 
-            QObject::connect(watcher, &QFutureWatcher<bool>::finished, this, [=]() {
+            QObject::connect(watcher, &QFutureWatcher<bool>::finished, this, [watcher, path, onSaved, onFailed, engine]() {
                 if (watcher->result()) {
                     if (onSaved.isCallable()) {
                         QJSValueList args = { QJSValue(path.toLocalFile()) };
@@ -98,7 +92,8 @@ void CUtils::saveItem(QQuickItem* target, const QUrl& path, const QRect& rect, Q
                 watcher->deleteLater();
             });
             watcher->setFuture(future);
-        });
+        },
+        Qt::SingleShotConnection);
 }
 
 bool CUtils::copyFile(const QUrl& source, const QUrl& target, bool overwrite) {

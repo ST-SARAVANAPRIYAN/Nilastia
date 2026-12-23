@@ -18,7 +18,7 @@ echo "=== Nilastia Bootstrapper ==="
 
 if ! command -v git >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
     if command -v pacman >/dev/null 2>&1; then
-        sudo pacman -S --needed --noconfirm git python cmake base-devel
+        sudo pacman -Syu --needed --noconfirm git python cmake base-devel
     elif command -v dnf >/dev/null 2>&1; then
         sudo dnf install -y git python3 cmake gcc-c++
     else

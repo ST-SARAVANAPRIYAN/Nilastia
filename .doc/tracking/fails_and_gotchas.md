@@ -1579,6 +1579,13 @@ This document lists critical technical constraints, lessons learned, and histori
 3. **Synchronize Related Camera & Window Movement Targets:**
    * Keep `horizontal-view-movement`, `window-movement`, and `window-resize` on identical parameters to prevent multi-window camera shifts from desyncing or hitching during layout reorganizations.
 
+---
+
+## 🖼️ Inherited `layer.textureSize` Downscaling on `VerticalFadeFlickable` / `VerticalFadeListView` (Nexus Pixelation)
+
+* **Cause:** [`StyledFlickable.qml`](file:///home/saravana/projects/calestia/nilastia/components/containers/StyledFlickable.qml) and [`StyledListView.qml`](file:///home/saravana/projects/calestia/nilastia/components/containers/StyledListView.qml) set `layer.textureSize` to `0.75×` for active motion-blur FBOs. Subclasses [`VerticalFadeFlickable.qml`](file:///home/saravana/projects/calestia/nilastia/components/containers/VerticalFadeFlickable.qml) and [`VerticalFadeListView.qml`](file:///home/saravana/projects/calestia/nilastia/components/containers/VerticalFadeListView.qml) override `layer.enabled: true` and `layer.effect: Mask { ... }` permanently, so without resetting `layer.textureSize: Qt.size(0, 0)`, the entire Nexus panel rendered at 0.75× resolution at rest.
+* **Fix:** Explicitly set `layer.textureSize: Qt.size(0, 0)` in both `VerticalFadeFlickable.qml` and `VerticalFadeListView.qml` to restore native 1:1 FBO resolution.
+
 
 
 

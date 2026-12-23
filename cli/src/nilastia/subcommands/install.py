@@ -250,9 +250,23 @@ class Command:
 
         if profile.family == "arch":
             if native:
-                cmd = ["sudo", "pacman", "-S", "--needed", "--noconfirm"]
-                cmd.extend(native)
-                stream_command(cmd, log_cb)
+                # Filter out packages already satisfied (including -git / provides like quickshell-git)
+                unsatisfied: list[str] = []
+                for pkg in native:
+                    if subprocess.run(["pacman", "-T", pkg], capture_output=True).returncode != 0:
+                        unsatisfied.append(pkg)
+                repo_pkgs: list[str] = []
+                for pkg in unsatisfied:
+                    if subprocess.run(["pacman", "-Si", pkg], capture_output=True).returncode == 0:
+                        repo_pkgs.append(pkg)
+                    elif pkg not in aur:
+                        aur.append(pkg)
+                if repo_pkgs:
+                    cmd = ["sudo", "pacman", "-Syu", "--needed", "--noconfirm"]
+                    cmd.extend(repo_pkgs)
+                    stream_command(cmd, log_cb)
+                else:
+                    log_cb("All native Arch packages already satisfied.")
 
             if aur:
                 if not profile.aur_helper:
@@ -364,6 +378,7 @@ class Command:
             return
 
         dest_niri = Path.home() / ".config" / "niri"
+        backup_dir: Path | None = None
         if dest_niri.exists() or dest_niri.is_symlink():
             stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
             backup_dir = Path.home() / ".config" / f"niri.bak.{stamp}"
@@ -371,6 +386,12 @@ class Command:
             log_cb(f"Backed up existing ~/.config/niri -> {backup_dir}")
 
         shutil.copytree(repo_niri, dest_niri)
+        if backup_dir is not None:
+            for rel in ("config.d/75-plugin-binds.kdl", "config.d/90-user-extra.kdl"):
+                prev = backup_dir / rel
+                if prev.is_file() and prev.stat().st_size > 0:
+                    shutil.copy2(prev, dest_niri / rel)
+                    log_cb(f"Preserved {rel} from backup.")
         log_cb(f"Deployed Niri configuration -> {dest_niri}")
 
     def _step_shell_rc(self, log_cb: Callable[[str], None]) -> None:

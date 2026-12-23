@@ -2,13 +2,19 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import Quickshell.Services.UPower
 import Nilastia
+import Nilastia.Config
 import qs.components
 import qs.services
 
 Singleton {
     property ShellRoot shellRoot
     property alias visualiserStyle: visualiserProps.style
+
+    readonly property bool motionBlurAllowed: GlobalConfig.appearance.motionBlur.enabled
+        && !(GlobalConfig.appearance.motionBlur.disableOnBattery && UPower.onBattery)
+    readonly property real motionBlurFboScale: PowerProfiles.profile === PowerProfile.PowerSaver ? 0.5 : 0.75
 
     PersistentProperties {
         id: visualiserProps

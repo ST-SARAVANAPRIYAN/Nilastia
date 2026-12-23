@@ -1,23 +1,27 @@
 import QtQuick
-import Quickshell.Services.UPower
-import Nilastia.Config
 import qs.components
+import qs.services
 import "../../modules/drawers" as Drawers
 
 ListView {
     id: root
 
     property bool doneFakeFlick
+    property real extraBlurProgress: 0
+
+    readonly property bool _motionBlurAllowed: ShellState.motionBlurAllowed
+    readonly property bool _flickingBlur: Math.abs(verticalVelocity) > 60
+    readonly property bool _extraBlur: extraBlurProgress > 0.001 && extraBlurProgress < 0.999
 
     maximumFlickVelocity: 3000
 
-    layer.enabled: visible && Math.abs(verticalVelocity) > 60
-        && GlobalConfig.appearance.motionBlur.enabled
-        && !(GlobalConfig.appearance.motionBlur.disableOnBattery && UPower.onBattery)
+    layer.enabled: visible && (_flickingBlur || _extraBlur) && _motionBlurAllowed
     layer.smooth: true
-    layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * 0.75)), Math.max(1, Math.ceil(height * 0.75)))
+    layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * ShellState.motionBlurFboScale)), Math.max(1, Math.ceil(height * ShellState.motionBlurFboScale)))
     layer.effect: Drawers.MotionBlur {
-        progress: Math.min(1, Math.abs(root.verticalVelocity) / 2400) * 0.5
+        progress: root._flickingBlur
+            ? Math.min(1, Math.abs(root.verticalVelocity) / 2400) * 0.5
+            : root.extraBlurProgress
         axis: Qt.point(0, 1)
     }
 

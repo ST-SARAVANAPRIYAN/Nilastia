@@ -258,7 +258,7 @@ Item {
 
         Loader {
             anchors.fill: parent
-            active: root.wallpaperType === "video"
+            active: root.wallpaperType === "video" && !root.isFullscreen
             
             sourceComponent: VideoOutput {
                 id: videoOutput

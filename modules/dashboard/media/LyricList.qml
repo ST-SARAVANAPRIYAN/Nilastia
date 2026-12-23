@@ -27,14 +27,14 @@ Item {
     property bool flag
     property list<string> lyricList: Lyrics.lyrics
 
-    layer.enabled: true
+    layer.enabled: visible
     layer.effect: Mask {
         maskSource: mask
 
         Rectangle {
             id: mask
 
-            layer.enabled: true
+            layer.enabled: root.visible
             visible: false
             implicitWidth: root.width
             implicitHeight: root.height

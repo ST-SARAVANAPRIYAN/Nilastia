@@ -85,8 +85,11 @@ StyledRect {
                 return;
 
             const actions = root.modelData.actions;
-            if (actions.length === 1)
-                actions[0].invoke();
+            if (!actions || actions.length === 0)
+                return;
+
+            const def = actions.find(a => a.identifier === "default");
+            (def ?? actions[0]).invoke();
         }
 
         Item {

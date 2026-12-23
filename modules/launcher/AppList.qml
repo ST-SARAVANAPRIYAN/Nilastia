@@ -18,6 +18,21 @@ StyledListView {
 
     property string displayText
 
+    onDisplayTextChanged: {
+        if (visible && screenState.launcher)
+            filterBlurAnim.restart();
+    }
+
+    NumberAnimation {
+        id: filterBlurAnim
+        target: root
+        property: "extraBlurProgress"
+        from: 0
+        to: 1
+        duration: 320
+        easing.type: Easing.Linear
+    }
+
     readonly property string requestedState: stateForText(search.text)
     readonly property string displayState: stateForText(displayText)
 

@@ -9,6 +9,7 @@ import Nilastia.Config
 import qs.components
 import qs.modules.sidebar as Sidebar
 import qs.modules.bar.popouts as BarPopouts
+import qs.services
 
 Item {
     id: root
@@ -77,6 +78,23 @@ Item {
         }
     }
 
+    property bool keepWarm: false
+
+    onVisibleChanged: {
+        if (visible) {
+            keepWarm = true;
+            idleUnloadTimer.stop();
+        } else if (keepWarm) {
+            idleUnloadTimer.restart();
+        }
+    }
+
+    Timer {
+        id: idleUnloadTimer
+        interval: 60000
+        onTriggered: root.keepWarm = false
+    }
+
     Loader {
         id: content
 
@@ -85,15 +103,14 @@ Item {
         anchors.margins: Tokens.padding.large
 
         asynchronous: true
-        active: true
+        active: root.shouldBeActive || root.visible || root.keepWarm
         visible: root.visible
 
         layer.enabled: root.visible
             && root.offsetScale > 0 && root.offsetScale < 1
-            && GlobalConfig.appearance.motionBlur.enabled
-            && !(GlobalConfig.appearance.motionBlur.disableOnBattery && UPower.onBattery)
+            && ShellState.motionBlurAllowed
         layer.smooth: true
-        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * 0.75)), Math.max(1, Math.ceil(height * 0.75)))
+        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * ShellState.motionBlurFboScale)), Math.max(1, Math.ceil(height * ShellState.motionBlurFboScale)))
         layer.effect: Drawers.MotionBlur {
             progress: root.offsetScale
             axis: Qt.point(0, 1)

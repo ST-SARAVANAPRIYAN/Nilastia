@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Services.UPower
 import Nilastia.Config
 import qs.components
+import qs.services
 import qs.utils
 import qs.modules.bar.popouts as BarPopouts
 import qs.modules.drawers as Drawers
@@ -85,10 +86,9 @@ Item {
             ? Math.max(0, Math.min(1, (root.contentWidth - root.implicitWidth) / (root.contentWidth - Config.border.thickness)))
             : 0
         layer.enabled: root.visible && slideProgress > 0.01 && slideProgress < 0.99
-            && GlobalConfig.appearance.motionBlur.enabled
-            && !(GlobalConfig.appearance.motionBlur.disableOnBattery && UPower.onBattery)
+            && ShellState.motionBlurAllowed
         layer.smooth: true
-        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * 0.75)), Math.max(1, Math.ceil(height * 0.75)))
+        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * ShellState.motionBlurFboScale)), Math.max(1, Math.ceil(height * ShellState.motionBlurFboScale)))
         layer.effect: Drawers.MotionBlur {
             progress: content.slideProgress
             axis: Qt.point(1, 0)

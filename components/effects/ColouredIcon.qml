@@ -11,7 +11,7 @@ IconImage {
 
     asynchronous: true
 
-    layer.enabled: true
+    layer.enabled: visible
     layer.effect: Colouriser {
         sourceColor: analyser.dominantColour
         colorizationColor: root.colour
