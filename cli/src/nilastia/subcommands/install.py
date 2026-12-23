@@ -322,17 +322,15 @@ class Command:
                 if rc != 0:
                     log_cb(f"Warning: some AUR packages failed via {profile.aur_helper}: {' '.join(aur)}")
 
+            self._ensure_quickshell_abi(log_cb)
+
         elif profile.family == "fedora" and native:
             cmd = ["sudo", "dnf", "install", "-y"] + native
             stream_command(cmd, log_cb)
 
-    def _step_check_binaries(self, log_cb: Callable[[str], None]) -> None:
-        core = [g for g in PACKAGE_GROUPS if g.required]
-        missing = check_missing_binaries(core)
-        if missing:
-            log_cb(f"Missing binaries in PATH: {', '.join(missing)}")
-            raise RuntimeError(f"Missing required binaries: {', '.join(missing)}")
-
+    def _ensure_quickshell_abi(self, log_cb: Callable[[str], None]) -> None:
+        if not shutil.which("quickshell"):
+            return
         qs_env = os.environ.copy()
         qs_env["QT_QPA_PLATFORM"] = "offscreen"
         try:
@@ -367,6 +365,14 @@ class Command:
             else:
                 log_cb("Warning: quickshell needs rebuild against current Qt (install quickshell-git from AUR).")
 
+    def _step_check_binaries(self, log_cb: Callable[[str], None]) -> None:
+        core = [g for g in PACKAGE_GROUPS if g.required]
+        missing = check_missing_binaries(core)
+        if missing:
+            log_cb(f"Missing binaries in PATH: {', '.join(missing)}")
+            raise RuntimeError(f"Missing required binaries: {', '.join(missing)}")
+
+        self._ensure_quickshell_abi(log_cb)
         log_cb("All required build & runtime binaries found in PATH.")
 
     def _step_build_and_link(self, root: Path, log_cb: Callable[[str], None]) -> None:
