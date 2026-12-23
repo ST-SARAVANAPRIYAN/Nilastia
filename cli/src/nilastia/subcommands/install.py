@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import threading
 from argparse import Namespace
 from datetime import datetime
 from pathlib import Path
@@ -76,16 +77,30 @@ class Command:
         selected_ids = {it.id for it in items if it.enabled}
         steps = self._build_steps(root, profile, selected_ids, noconfirm=noconfirm)
 
-        # Acquire sudo credentials before entering the fullscreen TUI
+        # Acquire sudo credentials before entering the fullscreen TUI and keep them alive
+        sudo_stop = threading.Event()
+        sudo_thread: threading.Thread | None = None
         if profile.pkg_manager in ("pacman", "dnf") or "step:greeter" in selected_ids:
             if subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode != 0:
                 subprocess.run(["sudo", "-v"], check=False)
 
-        errors = run_steps_with_tui(
-            title="Installer",
-            steps=steps,
-            use_tui=not no_tui,
-        )
+            def _keep_sudo() -> None:
+                while not sudo_stop.wait(45.0):
+                    subprocess.run(["sudo", "-n", "true"], capture_output=True)
+
+            sudo_thread = threading.Thread(target=_keep_sudo, daemon=True)
+            sudo_thread.start()
+
+        try:
+            errors = run_steps_with_tui(
+                title="Installer",
+                steps=steps,
+                use_tui=not no_tui,
+            )
+        finally:
+            sudo_stop.set()
+            if sudo_thread is not None:
+                sudo_thread.join(timeout=1.0)
 
         self._save_state(root, profile, selected_ids)
         marker = Path.home() / ".local" / "state" / "nilastia" / "minimal_pending"
@@ -163,7 +178,7 @@ class Command:
                     id="step:greeter",
                     label="Configure Nilastia Greeter (greetd)",
                     description="Install nilastia-greeter & enable greetd.service for graphical login",
-                    enabled=profile.has_systemd and (profile.display_manager in (None, "greetd")),
+                    enabled=(not minimal) and profile.has_systemd and (profile.display_manager in (None, "greetd")),
                     locked=False,
                 ),
             ]
@@ -496,6 +511,9 @@ class Command:
     def _step_greeter(self, root: Path, profile: SystemProfile, log_cb: Callable[[str], None]) -> None:
         if not profile.has_systemd:
             log_cb("Systemd not active; skipping greetd setup.")
+            return
+        if not shutil.which("greetd"):
+            log_cb("greetd is not installed; skipping greeter setup.")
             return
         greeter_src = root / "extras" / "greeter"
         if not greeter_src.is_dir():
