@@ -6,8 +6,9 @@ set -euo pipefail
 #   curl -fsSL <raw-url>/extras/install.sh | bash
 #   or: ./extras/install.sh [github-user] [extra nilastia install flags...]
 
-GH_USER="${1:-ST-SARAVANAPRIYAN}"
-if [ "$#" -gt 0 ]; then
+GH_USER="ST-SARAVANAPRIYAN"
+if [ "$#" -gt 0 ] && [[ "$1" != -* ]]; then
+    GH_USER="$1"
     shift
 fi
 
