@@ -90,6 +90,18 @@ Singleton {
         }
     }
 
+    function toggleStreamMuted(stream: PwNode): void {
+        setStreamMuted(stream, !getStreamMuted(stream));
+    }
+
+    function incrementStreamVolume(stream: PwNode, amount: real): void {
+        setStreamVolume(stream, getStreamVolume(stream) + (amount || GlobalConfig.services.audioIncrement));
+    }
+
+    function decrementStreamVolume(stream: PwNode, amount: real): void {
+        setStreamVolume(stream, getStreamVolume(stream) - (amount || GlobalConfig.services.audioIncrement));
+    }
+
     function getStreamVolume(stream: PwNode): real {
         return stream?.audio?.volume ?? 0;
     }
@@ -103,6 +115,25 @@ Singleton {
             return qsTr("Unknown");
         // Try application name first, then description, then name
         return stream.properties["application.name"] || stream.description || stream.name || qsTr("Unknown Application");
+    }
+
+    function getStreamIcon(stream: PwNode): string {
+        if (!stream)
+            return "volume_up";
+        if (getStreamMuted(stream))
+            return "volume_off";
+        const hint = ((stream.properties["application.icon-name"] || stream.properties["application.process.binary"] || stream.properties["application.name"] || "") + "").toLowerCase();
+        if (hint.includes("firefox") || hint.includes("brave") || hint.includes("chromium") || hint.includes("chrome") || hint.includes("zen") || hint.includes("browser"))
+            return "public";
+        if (hint.includes("spotify") || hint.includes("music") || hint.includes("rhythmbox") || hint.includes("elisa") || hint.includes("amberol"))
+            return "music_note";
+        if (hint.includes("discord") || hint.includes("vesktop") || hint.includes("telegram") || hint.includes("element") || hint.includes("slack"))
+            return "forum";
+        if (hint.includes("vlc") || hint.includes("mpv") || hint.includes("celluloid") || hint.includes("obs"))
+            return "movie";
+        if (hint.includes("steam") || hint.includes("lutris") || hint.includes("wine") || hint.includes("proton"))
+            return "sports_esports";
+        return "equalizer";
     }
 
     function refreshNodes(): void {
