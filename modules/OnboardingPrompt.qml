@@ -101,7 +101,7 @@ Scope {
 
                             MaterialIcon {
                                 anchors.centerIn: parent
-                                text: "download_for_offline"
+                                text: "download"
                                 color: Colours.palette.m3onPrimaryContainer
                                 font.pointSize: 18
                             }
