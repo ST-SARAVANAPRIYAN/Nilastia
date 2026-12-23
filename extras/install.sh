@@ -56,7 +56,7 @@ if [ "$HAS_MODE" -eq 0 ] && [ ! -t 0 ]; then
     INSTALL_ARGS=("--minimal" "${INSTALL_ARGS[@]}")
 fi
 
-if [ ! -t 0 ] && [ -r /dev/tty ]; then
+if [ ! -t 0 ] && (exec < /dev/tty) 2>/dev/null; then
     exec "$REPO_DIR/setup" install "${INSTALL_ARGS[@]}" < /dev/tty
 else
     exec "$REPO_DIR/setup" install "${INSTALL_ARGS[@]}"
