@@ -67,8 +67,8 @@ Scope {
 
             anchors.top: true
             anchors.right: true
-            margins.top: Tokens.padding.large + (Config.border.enabled ? Config.border.clampedThickness : 0)
-            margins.right: Tokens.padding.large + (Config.border.enabled ? Config.border.clampedThickness : 0)
+            margins.top: card.Tokens.padding.large + (Config.border.enabled ? Config.border.clampedThickness : 0)
+            margins.right: card.Tokens.padding.large + (Config.border.enabled ? Config.border.clampedThickness : 0)
 
             implicitWidth: card.implicitWidth
             implicitHeight: card.implicitHeight
@@ -86,24 +86,24 @@ Scope {
                 ColumnLayout {
                     id: col
                     anchors.fill: parent
-                    anchors.margins: Tokens.padding.large
-                    spacing: Tokens.spacing.normal
+                    anchors.margins: card.Tokens.padding.large
+                    spacing: card.Tokens.spacing.normal
 
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: Tokens.spacing.normal
+                        spacing: card.Tokens.spacing.normal
 
                         StyledRect {
                             implicitWidth: 40
                             implicitHeight: 40
-                            radius: Tokens.rounding.full
+                            radius: card.Tokens.rounding.full
                             color: Colours.palette.m3primaryContainer
 
                             MaterialIcon {
                                 anchors.centerIn: parent
                                 text: "download_for_offline"
                                 color: Colours.palette.m3onPrimaryContainer
-                                font.pointSize: Tokens.font.size.large
+                                font.pointSize: 18
                             }
                         }
 
