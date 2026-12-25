@@ -219,6 +219,16 @@ PACKAGE_GROUPS: tuple[PackageGroup, ...] = (
         arch_aur=("linux-wifi-hotspot-bin",),
         fedora=("hostapd",),
     ),
+    PackageGroup(
+        id="bluetooth",
+        title="Bluetooth Stack (BlueZ)",
+        description="bluez & bluetoothctl for Bluetooth audio and device management",
+        required=False,
+        default_enabled=True,
+        arch_official=("bluez", "bluez-utils"),
+        fedora=("bluez", "bluez-tools"),
+        binaries=("bluetoothctl",),
+    ),
 )
 
 

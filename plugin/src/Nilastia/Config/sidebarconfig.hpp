@@ -14,7 +14,7 @@ class SidebarConfig : public ConfigObject {
 
     CONFIG_PROPERTY(bool, enabled, true)
     CONFIG_PROPERTY(bool, showOnHover, false)
-    CONFIG_PROPERTY(QString, revealMode, u""_s)
+    CONFIG_PROPERTY(QString, revealMode, u"hover"_s)
     CONFIG_PROPERTY(int, minHoverThreshold, 200)
     CONFIG_PROPERTY(int, dragThreshold, 80)
 

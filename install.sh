@@ -17,6 +17,19 @@ TARGET_DIR="${NILASTIA_DIR:-$HOME/.local/share/nilastia-repo}"
 
 echo "=== Nilastia Bootstrapper ==="
 
+# Pre-flight disk space check (require at least 2500 MiB free on $HOME's filesystem)
+avail_mb=$(df -Pm "$HOME" | awk 'NR==2 {print $4}')
+if [ -n "${avail_mb:-}" ] && [ "$avail_mb" -lt 2500 ]; then
+    echo "Error: Not enough disk space (${avail_mb} MiB free, need at least 2500 MiB)."
+    exit 1
+fi
+
+# Pre-flight network check
+if command -v getent >/dev/null 2>&1 && ! getent hosts github.com >/dev/null 2>&1; then
+    echo "Error: Cannot resolve github.com — please check your internet connection."
+    exit 1
+fi
+
 if ! command -v git >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1 || ! command -v cmake >/dev/null 2>&1; then
     if command -v pacman >/dev/null 2>&1; then
         sudo pacman -Syu --needed --noconfirm git python cmake base-devel

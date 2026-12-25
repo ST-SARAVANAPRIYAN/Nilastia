@@ -50,7 +50,15 @@ StyledRect {
                             list.push({ id: "hotspot", enabled: true });
                         }
                     }
-                    return list.filter(e => (e.enabled ?? true) && (e.id !== "hotspot" || Hotspot.enabled));
+                    if (!list.some(item => item.id === "inputMethod")) {
+                        const netIdx = list.findIndex(item => item.id === "network");
+                        if (netIdx !== -1) {
+                            list.splice(netIdx, 0, { id: "inputMethod", enabled: true });
+                        } else {
+                            list.push({ id: "inputMethod", enabled: true });
+                        }
+                    }
+                    return list.filter(e => (e.enabled ?? true) && (e.id !== "hotspot" || Hotspot.enabled) && (e.id !== "inputMethod" || InputMethod.available));
                 }
             }
 
@@ -113,6 +121,38 @@ StyledRect {
                             text: Hypr.kbLayout
                             color: root.colour
                             font: Tokens.font.mono.medium
+                        }
+                    }
+                }
+                DelegateChoice {
+                    roleValue: "inputMethod"
+                    delegate: EntryWrapper {
+                        StyledRect {
+                            implicitWidth: imText.implicitWidth + 8
+                            implicitHeight: imText.implicitHeight + 4
+                            radius: Tokens.rounding.small
+                            color: InputMethod.isJapanese ? Colours.palette.m3primaryContainer : "transparent"
+
+                            StyledText {
+                                id: imText
+                                anchors.centerIn: parent
+                                animate: true
+                                text: InputMethod.shortLabel
+                                color: InputMethod.isJapanese ? Colours.palette.m3onPrimaryContainer : root.colour
+                                font: Tokens.font.mono.small
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                onClicked: mouse => {
+                                    if (mouse.button === Qt.RightButton)
+                                        InputMethod.openConfig();
+                                    else
+                                        InputMethod.toggle();
+                                }
+                            }
                         }
                     }
                 }

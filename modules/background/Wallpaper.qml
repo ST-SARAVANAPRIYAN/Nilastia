@@ -17,39 +17,12 @@ Item {
     property string source: Wallpapers.current
     property CachingImage current
     property bool completed
-    readonly property int clockLayerIndex: {
-        if (root.wallpaperType !== "parallax" || root.parallaxConfig === null || !root.parallaxConfig.parallax || !root.parallaxConfig.parallax.layers) return -1;
-        const layers = root.parallaxConfig.parallax.layers;
-        for (let i = 0; i < layers.length; i++) {
-            if (layers[i].source === "virtual://clock") return i;
-        }
-        return -1;
-    }
-    readonly property bool hasClockLayer: clockLayerIndex >= 0
-
-    readonly property var foregroundLayers: {
-        if (clockLayerIndex < 0 || root.parallaxConfig === null || !root.parallaxConfig.parallax || !root.parallaxConfig.parallax.layers) return [];
-        const layers = root.parallaxConfig.parallax.layers;
-        const fg = [];
-        for (let i = clockLayerIndex + 1; i < layers.length; i++) {
-            if (layers[i].source !== "virtual://clock") {
-                fg.push(layers[i]);
-            }
-        }
-        return fg;
-    }
 
     // Helper functions to resolve types inline to avoid QML binding race conditions
     function checkIsVideo(path) {
         if (!path) return false;
         let lower = path.toLowerCase();
         return lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.endsWith(".mkv") || lower.endsWith(".mov");
-    }
-
-    function checkIsParallax(path) {
-        if (!path) return false;
-        let lower = path.toLowerCase();
-        return lower.endsWith("wallpaper.json") || lower.endsWith(".nilawall");
     }
 
     function checkIsGif(path) {
@@ -61,7 +34,6 @@ Item {
         if (!source) return "none";
         if (checkIsGif(source)) return "gif";
         if (checkIsVideo(source)) return "video";
-        if (checkIsParallax(source)) return "parallax";
         return "static";
     }
 
@@ -71,54 +43,8 @@ Item {
     readonly property bool wallpaperCovered: isFullscreen
     readonly property bool videoPaused: isFullscreen || hasOpenWindows || (Config.background.pauseLiveWallpaperOnBattery && UPower.onBattery)
 
-    // Parallax configuration parsing using Quickshell's FileView
-    property var parallaxConfig: null
-    readonly property real intensity: root.parallaxConfig?.parallax?.intensity !== undefined ? root.parallaxConfig?.parallax?.intensity : 1.0
-    readonly property real targetIntensity: root.wallpaperCovered ? 0.0 : (root.hasOpenWindows ? root.intensity * 0.65 : root.intensity)
-    property real activeIntensity: targetIntensity
-    Behavior on activeIntensity {
-        NumberAnimation {
-            duration: 800
-            easing.type: Easing.OutCubic
-        }
-    }
-    readonly property int glideDuration: root.parallaxConfig?.parallax?.animation?.duration !== undefined ? root.parallaxConfig?.parallax?.animation?.duration : 800
-    property string basePath: ""
-    readonly property real globalParallaxX: (root.inputX + root.idleX * 0.25 + root.transitionX) * root.activeIntensity * (root.parallaxConfig?.parallax?.maxDisplacementX ?? 75)
-    readonly property real globalParallaxY: (root.inputY + root.idleY * 0.25 + root.transitionY) * root.activeIntensity * (root.parallaxConfig?.parallax?.maxDisplacementY ?? 45)
-
-    FileView {
-        id: parallaxConfigReader
-        path: root.checkIsParallax(root.source) ? root.source : ""
-        watchChanges: true
-        onFileChanged: reload()
-        printErrors: false
-        
-        onLoaded: {
-            try {
-                let jsonText = text();
-                root.parallaxConfig = JSON.parse(jsonText);
-                
-                let idx = root.source.lastIndexOf("/");
-                root.basePath = idx >= 0 ? root.source.slice(0, idx + 1) : "";
-                
-                console.log("DEBUG: parsed parallax config via FileView: layers =", root.parallaxConfig.parallax?.layers?.length);
-            } catch (e) {
-                console.error("Failed to parse parallax config JSON:", e);
-                root.parallaxConfig = null;
-                root.basePath = "";
-            }
-        }
-        
-        onLoadFailed: {
-            console.error("Failed to load parallax file via FileView:", path);
-            root.parallaxConfig = null;
-            root.basePath = "";
-        }
-    }
-
     onSourceChanged: {
-        let isStatic = source && !checkIsVideo(source) && !checkIsParallax(source) && !checkIsGif(source);
+        let isStatic = source && !checkIsVideo(source) && !checkIsGif(source);
         if (isStatic) {
             if (!current || current.path !== source) {
                 // Destroy old to prevent overlay
@@ -137,7 +63,7 @@ Item {
     }
 
     Component.onCompleted: {
-        let isStatic = source && !checkIsVideo(source) && !checkIsParallax(source) && !checkIsGif(source);
+        let isStatic = source && !checkIsVideo(source) && !checkIsGif(source);
         if (isStatic) {
             Qt.callLater(() => {
                 if (!current) {
@@ -151,99 +77,6 @@ Item {
             completed = true;
         }
     }
-
-    // --- Inputs for Parallax ---
-    property real targetX: 0
-    property real targetY: 0
-    property real inputX: targetX
-    property real inputY: targetY
-
-    Behavior on inputX {
-        NumberAnimation {
-            duration: root.glideDuration
-            easing.type: Easing.OutCubic
-        }
-    }
-
-    Behavior on inputY {
-        NumberAnimation {
-            duration: root.glideDuration
-            easing.type: Easing.OutCubic
-        }
-    }
-
-    // Transition shifts to animate when launcher/dashboard/overview opens (Option B)
-    readonly property real targetTransitionX: {
-        const screenState = ShellState.forActive();
-        if (!screenState) return 0.0;
-        return (screenState.launcher ? 0.35 : 0.0) + (screenState.dashboard ? -0.25 : 0.0) + (screenState.overview ? 0.15 : 0.0);
-    }
-    readonly property real targetTransitionY: {
-        const screenState = ShellState.forActive();
-        if (!screenState) return 0.0;
-        return (screenState.launcher ? 0.15 : 0.0) + (screenState.dashboard ? 0.1 : 0.0) + (screenState.overview ? -0.1 : 0.0);
-    }
-
-    property real transitionX: targetTransitionX
-    property real transitionY: targetTransitionY
-
-    Behavior on transitionX {
-        NumberAnimation {
-            duration: root.glideDuration
-            easing.type: Easing.OutCubic
-        }
-    }
-
-    Behavior on transitionY {
-        NumberAnimation {
-            duration: root.glideDuration
-            easing.type: Easing.OutCubic
-        }
-    }
-
-    // Subtle idle floating camera animation
-    property real idleX: 0
-    property real idleY: 0
-
-    SequentialAnimation on idleX {
-        loops: Animation.Infinite
-        running: root.wallpaperType === "parallax" && !root.wallpaperCovered && !(Config.background.pauseLiveWallpaperOnBattery && UPower.onBattery)
-
-        NumberAnimation {
-            from: -0.35
-            to: 0.35
-            duration: 15000
-            easing.type: Easing.InOutSine
-        }
-        NumberAnimation {
-            from: 0.35
-            to: -0.35
-            duration: 15000
-            easing.type: Easing.InOutSine
-        }
-    }
-
-    SequentialAnimation on idleY {
-        loops: Animation.Infinite
-        running: root.wallpaperType === "parallax" && !root.wallpaperCovered && !(Config.background.pauseLiveWallpaperOnBattery && UPower.onBattery)
-
-        NumberAnimation {
-            from: -0.22
-            to: 0.22
-            duration: 12000
-            easing.type: Easing.InOutSine
-        }
-        NumberAnimation {
-            from: 0.22
-            to: -0.22
-            duration: 12000
-            easing.type: Easing.InOutSine
-        }
-    }
-
-
-
-
 
     // --- Renderer 1: Static Image ---
     // Rendered via dynamically created CachingImage (current)
@@ -292,64 +125,7 @@ Item {
         }
     }
 
-    // --- Renderer 3: Parallax Mode ---
-    Item {
-        id: parallaxContainer
-        anchors.fill: parent
-        visible: root.wallpaperType === "parallax" && root.parallaxConfig !== null && !root.wallpaperCovered
-        opacity: visible ? 1 : 0
-        Behavior on opacity { Anim { type: Anim.SlowEffects } }
-
-        Repeater {
-            model: root.parallaxConfig?.parallax?.layers ?? []
-            delegate: Loader {
-                id: liveLayerLoader
-                required property var modelData
-                required property int index
-
-                anchors.fill: parent
-                // If there is a clock layer, layers after the clock are rendered on Bottom layer in Background.qml
-                // so they appear in front of the clock. Layers before the clock are rendered here on Background layer.
-                active: {
-                    if (modelData === undefined || modelData.source === "virtual://clock") return false;
-                    if (root.clockLayerIndex >= 0 && index > root.clockLayerIndex) return false;
-                    return true;
-                }
-                sourceComponent: imageLayerComponent
-
-                Binding {
-                    target: liveLayerLoader.item
-                    property: "modelData"
-                    value: liveLayerLoader.modelData
-                }
-            }
-        }
-
-        Component {
-            id: imageLayerComponent
-            CachingImage {
-                property var modelData
-                width: parent.width
-                height: parent.height
-                path: modelData && modelData.source ? (modelData.source.startsWith("data:") ? modelData.source : root.basePath + modelData.source) : ""
-
-                // Parallax displacement math
-                readonly property real depth: modelData && modelData.depth !== undefined ? modelData.depth : 0.5
-                readonly property real sensitivity: modelData && modelData.sensitivity !== undefined ? modelData.sensitivity : 1.0
-
-                // Hardware-accelerated GPU matrix translation for zero layout thrashing
-                transform: Translate {
-                    x: root.globalParallaxX * depth * sensitivity
-                    y: root.globalParallaxY * depth * sensitivity
-                }
-
-                // Constant scale factor to hide borders smoothly with extended displacement
-                scale: 1.12
-            }
-        }
-    }
-
-    // --- Renderer 4: Animated GIF ---
+    // --- Renderer 3: Animated GIF ---
     Item {
         id: gifContainer
         anchors.fill: parent
@@ -411,9 +187,9 @@ Item {
                         FileDialog {
                             id: dialog
 
-                            title: qsTr("Select a wallpaper (Image, Video, or wallpaper.json)")
+                            title: qsTr("Select a wallpaper (Image, GIF, or Video)")
                             filterLabel: qsTr("Supported Wallpaper Files")
-                            filters: ["jpg", "jpeg", "png", "webp", "gif", "mp4", "webm", "mkv", "json"]
+                            filters: ["jpg", "jpeg", "png", "webp", "gif", "mp4", "webm", "mkv"]
                             onAccepted: path => Wallpapers.setWallpaper(path)
                         }
 

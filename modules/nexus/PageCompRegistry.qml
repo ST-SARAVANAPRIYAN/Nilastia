@@ -37,12 +37,6 @@ QtObject {
                     ColourSelect {}
                 }
                 Component {
-                    WallpaperBuilder {}
-                }
-                Component {
-                    ParallaxFlow {}
-                }
-                Component {
                     LockscreenPage {}
                 }
             }

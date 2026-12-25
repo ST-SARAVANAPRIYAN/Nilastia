@@ -179,7 +179,7 @@ PageBase {
             visible: (Config.dashboard.revealMode || (Config.dashboard.showOnHover ? "hover" : "off")) === "hover"
             last: true
             label: qsTr("Hover delay")
-            subtext: qsTr("Milliseconds the cursor must hover on edge before opening (default 1500)")
+            subtext: qsTr("Milliseconds the cursor must hover on edge before opening (default 200)")
             value: Config.dashboard.hoverDelay
             from: 50
             to: 5000

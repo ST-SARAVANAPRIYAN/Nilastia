@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import fcntl
 import os
+import pty
+import re
 import select
 import shutil
+import struct
 import subprocess
 import sys
 import termios
+import time
 import tty
 from dataclasses import dataclass, field
 from typing import Callable
@@ -412,17 +417,25 @@ def run_steps_with_tui(
     try:
         for idx, step in enumerate(steps):
             step.status = "running"
+            last_is_cr = False
 
             def log_cb(line: str) -> None:
-                clean = line.rstrip("\n")
+                nonlocal last_is_cr
+                is_cr = line.startswith("\r")
+                clean = (line[1:] if is_cr else line).rstrip("\n")
                 if not clean:
                     return
                 if interactive:
-                    log_buffer.append(clean)
+                    if last_is_cr and log_buffer:
+                        log_buffer[-1] = clean
+                    else:
+                        log_buffer.append(clean)
+                    last_is_cr = is_cr
                     if len(log_buffer) > 200:
                         del log_buffer[:100]
                     draw_progress(idx)
-                else:
+                elif not is_cr:
+                    print(f"  [{step.id}] {clean}")
                     print(f"  [{step.id}] {clean}")
 
             draw_progress(idx)
@@ -444,14 +457,117 @@ def run_steps_with_tui(
     return errors
 
 
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07")
+
+
 def stream_command(
     cmd: list[str],
     log_cb: Callable[[str], None],
     cwd: str | None = None,
     check: bool = True,
 ) -> int:
-    """Run a command and stream its merged stdout/stderr lines to log_cb."""
+    """Run a command inside a PTY (with pipe fallback) and stream lines + live \\r progress."""
     log_cb(f"$ {' '.join(cmd)}")
+    try:
+        master_fd, slave_fd = pty.openpty()
+    except OSError:
+        return _stream_command_pipe(cmd, log_cb, cwd=cwd, check=check)
+
+    cols, rows = _term_size()
+    pty_cols = max(40, min(cols - 6, 92))
+    try:
+        fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", max(10, rows), pty_cols, 0, 0))
+    except OSError:
+        pass
+
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=slave_fd,
+            stderr=slave_fd,
+            close_fds=True,
+        )
+    finally:
+        os.close(slave_fd)
+
+    start_ts = time.monotonic()
+    last_output_ts = start_ts
+    last_cr_ts = 0.0
+    buf = ""
+
+    def _flush_segments(final: bool = False) -> None:
+        nonlocal buf, last_cr_ts
+        while buf:
+            nl_idx = buf.find("\n")
+            cr_idx = buf.find("\r")
+            if nl_idx == -1 and cr_idx == -1:
+                break
+            if cr_idx != -1 and (nl_idx == -1 or cr_idx < nl_idx):
+                if cr_idx + 1 < len(buf) and buf[cr_idx + 1] == "\n":
+                    line = _ANSI_RE.sub("", buf[:cr_idx]).strip()
+                    buf = buf[cr_idx + 2 :]
+                    if line:
+                        log_cb(line)
+                elif cr_idx + 1 == len(buf) and not final:
+                    # Wait for the next byte in case this is a \r\n sequence
+                    break
+                else:
+                    line = _ANSI_RE.sub("", buf[:cr_idx]).strip()
+                    buf = buf[cr_idx + 1 :]
+                    now = time.monotonic()
+                    if line and (now - last_cr_ts >= 0.15):
+                        last_cr_ts = now
+                        log_cb("\r" + line)
+            else:
+                line = _ANSI_RE.sub("", buf[:nl_idx]).strip()
+                buf = buf[nl_idx + 1 :]
+                if line:
+                    log_cb(line)
+        if final and buf:
+            line = _ANSI_RE.sub("", buf).strip()
+            buf = ""
+            if line:
+                log_cb(line)
+
+    try:
+        while True:
+            rlist, _, _ = select.select([master_fd], [], [], 1.0)
+            if master_fd in rlist:
+                try:
+                    chunk = os.read(master_fd, 4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                last_output_ts = time.monotonic()
+                buf += chunk.decode("utf-8", errors="replace")
+                _flush_segments(final=False)
+            else:
+                now = time.monotonic()
+                if proc.poll() is not None:
+                    break
+                if now - last_output_ts >= 2.0 and now - last_cr_ts >= 1.0:
+                    last_cr_ts = now
+                    log_cb(f"\rWorking... ({int(now - start_ts)}s elapsed)")
+        _flush_segments(final=True)
+    finally:
+        os.close(master_fd)
+
+    rc = proc.wait()
+    if check and rc != 0:
+        raise RuntimeError(f"Command exited with status {rc}: {' '.join(cmd)}")
+    return rc
+
+
+def _stream_command_pipe(
+    cmd: list[str],
+    log_cb: Callable[[str], None],
+    cwd: str | None = None,
+    check: bool = True,
+) -> int:
+    """Fallback pipe-based command streaming when PTY allocation is unavailable."""
     proc = subprocess.Popen(
         cmd,
         cwd=cwd,

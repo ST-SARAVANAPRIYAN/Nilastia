@@ -2,17 +2,25 @@ import json
 import os
 import random
 import subprocess
+import sys
 from argparse import Namespace
 from pathlib import Path
 from typing import cast
 
-from materialyoucolor.hct import Hct
-from materialyoucolor.utils.color_utils import argb_from_rgb
 from PIL import Image
 
+try:
+    from materialyoucolor.hct import Hct
+    from materialyoucolor.utils.color_utils import argb_from_rgb
+    from nilastia.utils.material import get_colours_for_image
+    _HAS_MATERIAL = True
+except ImportError:
+    Hct = None  # type: ignore[assignment]
+    argb_from_rgb = None  # type: ignore[assignment]
+    get_colours_for_image = None  # type: ignore[assignment]
+    _HAS_MATERIAL = False
+
 from nilastia.utils.colourfulness import get_variant
-from nilastia.utils.hypr import message
-from nilastia.utils.material import get_colours_for_image
 from nilastia.utils.paths import (
     compute_hash,
     get_config,
@@ -28,7 +36,7 @@ from nilastia.utils.theme import apply_colours
 def is_valid_image(path: Path) -> bool:
     return path.is_file() and path.suffix.lower() in [
         ".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".gif",
-        ".mp4", ".webm", ".mkv", ".mov", ".json", ".nilawall"
+        ".mp4", ".webm", ".mkv", ".mov"
     ]
 
 
@@ -45,6 +53,22 @@ def get_wallpaper() -> str | None:
         return None
 
 
+def _get_output_sizes() -> list[tuple[int, int]]:
+    """Query connected output dimensions from Niri."""
+    try:
+        out = subprocess.check_output(["niri", "msg", "-j", "outputs"], text=True, stderr=subprocess.DEVNULL)
+        data = json.loads(out)
+        sizes: list[tuple[int, int]] = []
+        for info in data.values():
+            logical = info.get("logical") or {}
+            w, h = logical.get("width"), logical.get("height")
+            if isinstance(w, int) and isinstance(h, int) and w > 0 and h > 0:
+                sizes.append((w, h))
+        return sizes
+    except Exception:
+        return []
+
+
 def get_wallpapers(args: Namespace) -> list[Path]:
     directory = Path(args.random)
     if not directory.is_dir():
@@ -55,8 +79,10 @@ def get_wallpapers(args: Namespace) -> list[Path]:
     if args.no_filter:
         return walls
 
-    monitors = cast(list[dict[str, int]], message("monitors"))
-    filter_size = min(m["width"] for m in monitors), min(m["height"] for m in monitors)
+    sizes = _get_output_sizes()
+    if not sizes:
+        return walls
+    filter_size = min(w for w, _ in sizes), min(h for _, h in sizes)
 
     return [f for f in walls if check_wall(f, filter_size, args.threshold)]
 
@@ -157,42 +183,10 @@ def set_wallpaper(wall: Path, no_smart: bool) -> None:
     if not is_valid_image(wall):
         raise ValueError(f'"{wall}" is not a valid image')
 
-    # Use gif's 1st frame, JSON's first layer, or fallback for videos
+    # Use gif's 1st frame, or fallback for videos
     wall_cache = wall
     if wall.suffix.lower() == ".gif":
         wall_cache = convert_gif(wall)
-    elif wall.suffix.lower() in [".json", ".nilawall"]:
-        try:
-            import json
-            data = json.loads(wall.read_text())
-            if "parallax" in data and "layers" in data["parallax"] and len(data["parallax"]["layers"]) > 0:
-                first_img_layer = None
-                for layer in data["parallax"]["layers"]:
-                    if layer.get("source") and not layer["source"].startswith("virtual://"):
-                        first_img_layer = layer
-                        break
-                
-                if first_img_layer:
-                    first_layer_src = first_img_layer["source"]
-                    if first_layer_src.startswith("data:"):
-                        import base64
-                        header, encoded = first_layer_src.split(",", 1)
-                        ext = ".png"
-                        if "jpeg" in header or "jpg" in header:
-                            ext = ".jpg"
-                        elif "webp" in header:
-                            ext = ".webp"
-                        
-                        temp_file = wallpapers_cache_dir / f"temp_base64_first_layer{ext}"
-                        temp_file.parent.mkdir(parents=True, exist_ok=True)
-                        temp_file.write_bytes(base64.b64decode(encoded))
-                        wall_cache = temp_file
-                    else:
-                        first_layer_path = (wall.parent / first_layer_src).resolve()
-                        if first_layer_path.is_file():
-                            wall_cache = first_layer_path
-        except Exception:
-            pass
 
     static_suffixes = [".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"]
     if wall_cache.suffix.lower() not in static_suffixes:
@@ -223,15 +217,18 @@ def set_wallpaper(wall: Path, no_smart: bool) -> None:
 
     scheme = get_scheme()
 
-    # Change mode and variant based on wallpaper colour
-    if scheme.name == "dynamic" and not no_smart:
-        smart_opts = get_smart_opts(wall_cache, cache)
-        scheme.mode = smart_opts["mode"]
-        scheme.variant = smart_opts["variant"]
+    if _HAS_MATERIAL:
+        # Change mode and variant based on wallpaper colour
+        if scheme.name == "dynamic" and not no_smart:
+            smart_opts = get_smart_opts(wall_cache, cache)
+            scheme.mode = smart_opts["mode"]
+            scheme.variant = smart_opts["variant"]
 
-    # Update colours
-    scheme.update_colours()
-    apply_colours(scheme.colours, scheme.mode)
+        # Update colours
+        scheme.update_colours()
+        apply_colours(scheme.colours, scheme.mode)
+    else:
+        print("Warning: materialyoucolor is not installed; wallpaper updated without dynamic Material colour extraction.", file=sys.stderr)
 
     # Run custom post-hook if configured
     cfg = get_config().get("wallpaper", {})

@@ -16,7 +16,7 @@ QtObject {
                 "wallpaper", "lockscreen", "idle", "dpms", "timeout", "suspend", "hibernate",
                 "style", "font", "colour", "color", "theme", "dark", "light", "mode",
                 "transparency", "opacity", "scheme", "matugen", "dynamic", "palette",
-                "backdrop", "blur", "vignette", "dim", "live wallpaper", "video", "parallax",
+                "backdrop", "blur", "vignette", "dim", "live wallpaper", "video",
                 "desktop clock", "clock", "24h", "am/pm", "audio visualiser", "visualizer",
                 "visualiser style", "gradient bars", "mirror wave", "cava"
             ]
@@ -154,10 +154,10 @@ QtObject {
         { title: qsTr("Audio visualiser"), path: qsTr("Wallpaper & lockscreen"), icon: "equalizer", pageIdx: 0, subPageIdx: 0, target: "Audio visualiser", keywords: ["visualiser", "visualizer", "cava", "music", "audio"] },
         { title: qsTr("Visualiser style"), path: qsTr("Wallpaper & lockscreen"), icon: "waves", pageIdx: 0, subPageIdx: 0, target: "Visualiser style", keywords: ["gradient bars", "mirror wave", "visualiser style", "wave", "bars"] },
         { title: qsTr("Desktop clock"), path: qsTr("Wallpaper & lockscreen"), icon: "schedule", pageIdx: 0, subPageIdx: 0, target: "Desktop clock", keywords: ["clock", "24h", "am/pm", "clock style", "lock clock"] },
-        { title: qsTr("Wallpaper & backdrop"), path: qsTr("Wallpaper & lockscreen"), icon: "wallpaper", pageIdx: 0, subPageIdx: 0, target: "Backdrop", keywords: ["wallpaper", "backdrop", "vignette", "dim", "blur", "live wallpaper", "parallax"] },
+        { title: qsTr("Wallpaper & backdrop"), path: qsTr("Wallpaper & lockscreen"), icon: "wallpaper", pageIdx: 0, subPageIdx: 0, target: "Backdrop", keywords: ["wallpaper", "backdrop", "vignette", "dim", "blur", "live wallpaper"] },
         { title: qsTr("Theme & colours"), path: qsTr("Wallpaper & lockscreen"), icon: "palette", pageIdx: 0, subPageIdx: 0, target: "Colour", keywords: ["theme", "dark", "light", "scheme", "matugen", "palette", "transparency", "opacity", "font"] },
-        { title: qsTr("Lockscreen & Idle Settings"), path: qsTr("Wallpaper & lockscreen › Lockscreen"), icon: "lock", pageIdx: 0, subPageIdx: 6, target: "Lockscreen", keywords: ["lockscreen", "idle", "dpms", "suspend", "hibernate", "timeout", "lock"] },
-        { title: qsTr("System suspend timeout"), path: qsTr("Wallpaper & lockscreen › Lockscreen"), icon: "bedtime", pageIdx: 0, subPageIdx: 6, target: "System suspend timeout", keywords: ["suspend", "sleep", "timeout", "idle"] },
+        { title: qsTr("Lockscreen & Idle Settings"), path: qsTr("Wallpaper & lockscreen › Lockscreen"), icon: "lock", pageIdx: 0, subPageIdx: 4, target: "Lockscreen", keywords: ["lockscreen", "idle", "dpms", "suspend", "hibernate", "timeout", "lock"] },
+        { title: qsTr("System suspend timeout"), path: qsTr("Wallpaper & lockscreen › Lockscreen"), icon: "bedtime", pageIdx: 0, subPageIdx: 4, target: "System suspend timeout", keywords: ["suspend", "sleep", "timeout", "idle"] },
 
         // Display (pageIdx: 1)
         { title: qsTr("Resolution & refresh rate"), path: qsTr("Display"), icon: "monitor", pageIdx: 1, subPageIdx: 0, target: "Refresh", keywords: ["resolution", "refresh rate", "144hz", "60hz", "hz", "fps", "adaptive", "vrr", "scale"] },
@@ -177,7 +177,8 @@ QtObject {
         { title: qsTr("Window borders & focus ring"), path: qsTr("Compositor › Borders & Focus Ring"), icon: "crop_square", pageIdx: 7, subPageIdx: 2, target: "focus ring", keywords: ["focus ring", "active border", "window shadow", "drop shadow", "clip"] },
         { title: qsTr("Touchpad & mouse input"), path: qsTr("Compositor › Input Devices"), icon: "touchpad_mouse", pageIdx: 7, subPageIdx: 3, target: "Touchpad", keywords: ["touchpad", "mouse", "natural scroll", "tap", "accel", "sensitivity"] },
         { title: qsTr("Keyboard repeat & layout"), path: qsTr("Compositor › Input Devices"), icon: "keyboard", pageIdx: 7, subPageIdx: 3, target: "Keyboard", keywords: ["keyboard", "repeat", "delay", "rate", "caps lock"] },
-        { title: qsTr("Compositor animations"), path: qsTr("Compositor › Animations"), icon: "motion_photos_on", pageIdx: 7, subPageIdx: 4, target: "Animations", keywords: ["animations", "spring", "damping", "speed", "workspace", "open", "close"] },
+        { title: qsTr("Compositor animations"), path: qsTr("Compositor › Animations"), icon: "motion_photos_on", pageIdx: 7, subPageIdx: 4, target: "Animations", keywords: ["animations", "spring", "damping", "speed", "workspace", "open", "close", "motion blur"] },
+        { title: qsTr("Shell motion blur"), path: qsTr("Compositor › Animations"), icon: "blur_on", pageIdx: 7, subPageIdx: 4, target: "Shell Motion Blur", keywords: ["motion blur", "blur", "directional blur", "velocity", "drawer", "battery"] },
         { title: qsTr("Blur, X-Ray & opacity"), path: qsTr("Compositor › Blur & Transparency"), icon: "blur_on", pageIdx: 7, subPageIdx: 5, target: "Blur", keywords: ["blur", "xray", "x-ray", "opacity", "transparency", "window rules"] },
 
         // Panels (pageIdx: 8)

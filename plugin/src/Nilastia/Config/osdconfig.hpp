@@ -14,10 +14,10 @@ class OsdConfig : public ConfigObject {
 
     CONFIG_PROPERTY(bool, enabled, true)
     CONFIG_PROPERTY(bool, showOnHover, false)
-    CONFIG_PROPERTY(QString, revealMode, u"keys"_s)
+    CONFIG_PROPERTY(QString, revealMode, u"hover"_s)
     CONFIG_PROPERTY(int, hideDelay, 2000)
     CONFIG_PROPERTY(bool, enableBrightness, true)
-    CONFIG_PROPERTY(bool, enableMicrophone, false)
+    CONFIG_PROPERTY(bool, enableMicrophone, true)
 
 public:
     explicit OsdConfig(QObject* parent = nullptr)

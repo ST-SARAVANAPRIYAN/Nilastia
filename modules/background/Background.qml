@@ -183,46 +183,6 @@ Item {
                 id: behindClock
                 anchors.fill: parent
 
-                MouseArea {
-                    id: desktopMouseTracker
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    acceptedButtons: Qt.NoButton
-                    propagateComposedEvents: true
-
-                    property real currentTx: 0.0
-                    property real currentTy: 0.0
-
-                    onPositionChanged: mouse => {
-                        const cx = width / 2;
-                        const cy = height / 2;
-                        const comp = ShellState.componentsFor(win.screen);
-                        const wp = comp ? comp.wallpaperItem : null;
-                        const rawTx = Math.max(-1.0, Math.min(1.0, (mouse.x - cx) / cx));
-                        const rawTy = Math.max(-1.0, Math.min(1.0, (mouse.y - cy) / cy));
-                        // High-response curve: preserves sign while boosting center sensitivity
-                        const tx = Math.sign(rawTx) * Math.pow(Math.abs(rawTx), 0.7);
-                        const ty = Math.sign(rawTy) * Math.pow(Math.abs(rawTy), 0.7);
-                        currentTx = tx;
-                        currentTy = ty;
-                        if (wp && wp.item) {
-                            wp.item.targetX = tx;
-                            wp.item.targetY = ty;
-                        }
-                    }
-
-                    onExited: {
-                        currentTx = 0;
-                        currentTy = 0;
-                        const comp = ShellState.componentsFor(win.screen);
-                        const wp = comp ? comp.wallpaperItem : null;
-                        if (wp && wp.item) {
-                            wp.item.targetX = 0;
-                            wp.item.targetY = 0;
-                        }
-                    }
-                }
-
                 Visualiser {
                     anchors.fill: parent
                     screen: win.modelData
@@ -237,45 +197,10 @@ Item {
                 id: clockLoader
 
                 asynchronous: true
-                active: {
-                    const comp = ShellState.componentsFor(win.screen);
-                    const wp = comp ? comp.wallpaperItem : null;
-                    return Config.background.desktopClock.enabled || (wp && wp.item && wp.item.hasClockLayer);
-                }
+                active: Config.background.desktopClock.enabled
 
-                readonly property var clockLayerData: {
-                    const comp = ShellState.componentsFor(win.screen);
-                    const wp = comp ? comp.wallpaperItem : null;
-                    if (wp && wp.item && wp.item.parallaxConfig && wp.item.parallaxConfig.parallax && wp.item.parallaxConfig.parallax.layers) {
-                        return wp.item.parallaxConfig.parallax.layers.find(l => l.source === "virtual://clock");
-                    }
-                    return null;
-                }
-                readonly property real clockDepth: clockLayerData && clockLayerData.depth !== undefined ? clockLayerData.depth : 0.25
-                readonly property real clockSensitivity: clockLayerData && clockLayerData.sensitivity !== undefined ? clockLayerData.sensitivity : 1.0
-
-                transform: Translate {
-                    id: clockTranslate
-                    x: {
-                        const comp = ShellState.componentsFor(win.screen);
-                        const wp = comp ? comp.wallpaperItem : null;
-                        if (wp && wp.item && wp.item.wallpaperType === "parallax") {
-                            return wp.item.globalParallaxX * clockLoader.clockDepth * clockLoader.clockSensitivity;
-                        }
-                        return 0;
-                    }
-                    y: {
-                        const comp = ShellState.componentsFor(win.screen);
-                        const wp = comp ? comp.wallpaperItem : null;
-                        if (wp && wp.item && wp.item.wallpaperType === "parallax") {
-                            return wp.item.globalParallaxY * clockLoader.clockDepth * clockLoader.clockSensitivity;
-                        }
-                        return 0;
-                    }
-                }
-
-                readonly property real actualX: x + (clockTranslate ? clockTranslate.x : 0)
-                readonly property real actualY: y + (clockTranslate ? clockTranslate.y : 0)
+                readonly property real actualX: x
+                readonly property real actualY: y
 
                 readonly property real defaultMargin: Tokens.padding.extraLargeIncreased
                 readonly property real leftMargin: defaultMargin + Tokens.sizes.bar.innerWidth + Math.max(Tokens.padding.small, Config.border.thickness)
@@ -319,58 +244,6 @@ Item {
                     wallpaper: behindClock
                     absX: clockLoader.actualX
                     absY: clockLoader.actualY
-                }
-            }
-
-            // Foreground Parallax Layers (rendered strictly on top of DesktopClock on WlrLayer.Bottom)
-            Item {
-                id: foregroundLayersContainer
-                anchors.fill: parent
-                z: 1
-                enabled: false // Mouse clicks & drags pass directly through to DesktopClock below
-
-                readonly property var wpItem: {
-                    const comp = ShellState.componentsFor(win.screen);
-                    return comp && comp.wallpaperItem ? comp.wallpaperItem.item : null;
-                }
-
-                visible: wpItem && wpItem.wallpaperType === "parallax" && !wpItem.wallpaperCovered && (wpItem.foregroundLayers?.length > 0) && (opacity > 0)
-                opacity: (Config.background.backdropHideWallpaper || (Config.background.backdropEnabled && Hypr.inOverview)) ? 0.0 : 1.0
-                Behavior on opacity { Anim { type: Anim.SlowEffects } }
-
-                Repeater {
-                    model: foregroundLayersContainer.wpItem ? foregroundLayersContainer.wpItem.foregroundLayers : []
-                    delegate: CachingImage {
-                        id: fgLayerImg
-                        required property var modelData
-                        required property int index
-
-                        width: foregroundLayersContainer.width
-                        height: foregroundLayersContainer.height
-                        path: {
-                            if (!modelData || !modelData.source) return "";
-                            if (modelData.source.startsWith("data:")) return modelData.source;
-                            const wp = foregroundLayersContainer.wpItem;
-                            return (wp ? wp.basePath : "") + modelData.source;
-                        }
-
-                        // Parallax displacement math matching Wallpaper.qml
-                        readonly property real depth: modelData && modelData.depth !== undefined ? modelData.depth : 0.5
-                        readonly property real sensitivity: modelData && modelData.sensitivity !== undefined ? modelData.sensitivity : 1.0
-
-                        transform: Translate {
-                            x: {
-                                const wp = foregroundLayersContainer.wpItem;
-                                return (wp ? wp.globalParallaxX : 0) * fgLayerImg.depth * fgLayerImg.sensitivity;
-                            }
-                            y: {
-                                const wp = foregroundLayersContainer.wpItem;
-                                return (wp ? wp.globalParallaxY : 0) * fgLayerImg.depth * fgLayerImg.sensitivity;
-                            }
-                        }
-
-                        scale: 1.12
-                    }
                 }
             }
         }

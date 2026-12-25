@@ -85,15 +85,6 @@ PageBase {
         return p.endsWith(".mp4") || p.endsWith(".webm") || p.endsWith(".mkv");
     }
 
-    function checkIsParallax(path) {
-        if (!path) return false;
-        let lower = path.toLowerCase();
-        return lower.endsWith("wallpaper.json") || lower.endsWith(".nilawall");
-    }
-
-    property var previewParallaxConfig: null
-    property string previewParallaxBasePath: ""
-
 
 
     readonly property list<MenuItem> clockStylesList: [
@@ -137,31 +128,6 @@ PageBase {
         width: root.cappedWidth
         height: implicitHeight
         spacing: Tokens.spacing.extraSmall / 2
-
-        FileView {
-            id: previewParallaxConfigReader
-            path: root.checkIsParallax(Wallpapers.currentPreviewPath) ? Wallpapers.currentPreviewPath : ""
-            watchChanges: true
-            printErrors: false
-            
-            onLoaded: {
-                try {
-                    let jsonText = text();
-                    root.previewParallaxConfig = JSON.parse(jsonText);
-                    let idx = path.lastIndexOf("/");
-                    root.previewParallaxBasePath = idx >= 0 ? path.slice(0, idx + 1) : "";
-                    wallIndicatorLoader.opacity = 0;
-                } catch (e) {
-                    root.previewParallaxConfig = null;
-                    root.previewParallaxBasePath = "";
-                }
-            }
-            
-            onLoadFailed: {
-                root.previewParallaxConfig = null;
-                root.previewParallaxBasePath = "";
-            }
-        }
 
         StyledClippingRect {
             id: wallWrapper
@@ -278,142 +244,13 @@ PageBase {
                  Loader {
                     id: wallPreviewLoader
                     anchors.fill: parent
-                    sourceComponent: root.checkIsVideo(Wallpapers.currentPreviewPath) ? videoPreview : (root.checkIsParallax(Wallpapers.currentPreviewPath) ? parallaxPreview : imagePreview)
+                    sourceComponent: root.checkIsVideo(Wallpapers.currentPreviewPath) ? videoPreview : imagePreview
                 }
 
                 Connections {
                     target: Wallpapers
                     function onCurrentPreviewPathChanged() {
                         wallLoadDebounceTimer.restart();
-                    }
-                }
-
-                Component {
-                    id: parallaxPreview
-                    Item {
-                        anchors.fill: parent
-
-                        MouseArea {
-                            id: previewMouseTracker
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            preventStealing: true
-                            
-                            property real targetX: 0
-                            property real targetY: 0
-                            property real inputX: targetX
-                            property real inputY: targetY
-
-                            onPositionChanged: {
-                                let cx = width / 2;
-                                let cy = height / 2;
-                                targetX = (mouseX - cx) / cx;
-                                targetY = (mouseY - cy) / cy;
-                            }
-
-                            onExited: {
-                                targetX = 0;
-                                targetY = 0;
-                            }
-
-                            Behavior on inputX {
-                                NumberAnimation {
-                                    duration: 800
-                                    easing.type: Easing.OutCubic
-                                }
-                            }
-
-                            Behavior on inputY {
-                                NumberAnimation {
-                                    duration: 800
-                                    easing.type: Easing.OutCubic
-                                }
-                            }
-                        }
-
-                        Repeater {
-                            model: root.previewParallaxConfig?.parallax?.layers ?? []
-                            delegate: Loader {
-                                id: previewLayerLoader
-                                required property var modelData
-                                required property int index
-
-                                anchors.fill: parent
-                                active: previewLayerLoader.modelData !== undefined
-                                sourceComponent: previewLayerLoader.modelData && previewLayerLoader.modelData.source === "virtual://clock" ? previewClockComponent : previewImageComponent
-
-                                Binding {
-                                    target: previewLayerLoader.item
-                                    property: "modelData"
-                                    value: previewLayerLoader.modelData
-                                }
-                            }
-                        }
-
-                        Component {
-                            id: previewImageComponent
-                            CachingImage {
-                                property var modelData
-                                anchors.fill: parent
-                                path: modelData && modelData.source ? (modelData.source.startsWith("data:") ? modelData.source : root.previewParallaxBasePath + modelData.source) : ""
-                                
-                                readonly property real depth: modelData && modelData.depth !== undefined ? modelData.depth : 0.5
-                                readonly property real sensitivity: modelData && modelData.sensitivity !== undefined ? modelData.sensitivity : 1.0
-                                
-                                readonly property real dispX: previewMouseTracker.inputX * depth * sensitivity * (root.previewParallaxConfig?.parallax?.maxDisplacementX ?? 35)
-                                readonly property real dispY: previewMouseTracker.inputY * depth * sensitivity * (root.previewParallaxConfig?.parallax?.maxDisplacementY ?? 20)
-
-                                transform: Translate {
-                                    x: dispX
-                                    y: dispY
-                                }
-                                scale: 1.15
-
-                                onStatusChanged: {
-                                    if (status === Image.Ready) {
-                                        wallLoadDebounceTimer.stop();
-                                        wallIndicatorLoader.opacity = 0;
-                                    }
-                                }
-                            }
-                        }
-
-                        Component {
-                            id: previewClockComponent
-                            Item {
-                                property var modelData
-                                anchors.fill: parent
-
-                                readonly property real depth: modelData && modelData.depth !== undefined ? modelData.depth : 0.5
-                                readonly property real sensitivity: modelData && modelData.sensitivity !== undefined ? modelData.sensitivity : 1.0
-                                
-                                readonly property real dispX: previewMouseTracker.inputX * depth * sensitivity * (root.previewParallaxConfig?.parallax?.maxDisplacementX ?? 35)
-                                readonly property real dispY: previewMouseTracker.inputY * depth * sensitivity * (root.previewParallaxConfig?.parallax?.maxDisplacementY ?? 20)
-
-                                Loader {
-                                    id: previewEmbeddedClock
-                                    asynchronous: true
-                                    active: Config.background.desktopClock.enabled
-                                    scale: 0.35
-
-                                    width: item ? item.implicitWidth : 0
-                                    height: item ? item.implicitHeight : 0
-
-                                    anchors.centerIn: parent
-
-                                    sourceComponent: DesktopClock {
-                                        wallpaper: root
-                                        absX: previewEmbeddedClock.x + dispX
-                                        absY: previewEmbeddedClock.y + dispY
-                                    }
-                                }
-
-                                transform: Translate {
-                                    x: dispX
-                                    y: dispY
-                                }
-                            }
-                        }
                     }
                 }
 
@@ -516,7 +353,7 @@ PageBase {
                     type: IconTextButton.Tonal
                     horizontalPadding: Tokens.padding.extraLarge
                     verticalPadding: Tokens.padding.medium
-                    onClicked: root.nState.openSubPage(6) // Lockscreen page
+                    onClicked: root.nState.openSubPage(4) // Lockscreen page
                 }
             }
         }
@@ -575,9 +412,9 @@ PageBase {
 
                 FileDialog {
                     id: backdropDialog
-                    title: qsTr("Select backdrop wallpaper (Image, Video, or wallpaper.json)")
+                    title: qsTr("Select backdrop wallpaper (Image or Video)")
                     filterLabel: qsTr("Supported Wallpaper Files")
-                    filters: ["jpg", "jpeg", "png", "webp", "gif", "mp4", "webm", "mkv", "json"]
+                    filters: ["jpg", "jpeg", "png", "webp", "gif", "mp4", "webm", "mkv"]
                     onAccepted: path => GlobalConfig.background.backdropWallpaperPath = path
                 }
                 onClicked: backdropDialog.open()
@@ -644,7 +481,7 @@ PageBase {
             first: true
             last: true
             text: qsTr("Pause live wallpaper on battery")
-            subtext: qsTr("Pause GIF, video, and parallax wallpapers when running on battery to save power")
+            subtext: qsTr("Pause GIF and video wallpapers when running on battery to save power")
             checked: Config.background.pauseLiveWallpaperOnBattery
             onToggled: GlobalConfig.background.pauseLiveWallpaperOnBattery = checked
         }
@@ -758,7 +595,7 @@ PageBase {
             text: qsTr("Lockscreen & Idle Settings")
             subtext: qsTr("Configure screen lock timeout, display power-off, suspend, and gaming rules")
             icon: "lock"
-            onClicked: root.nState.openSubPage(6)
+            onClicked: root.nState.openSubPage(4)
         }
     }
 }

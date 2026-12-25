@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
+import tempfile
 import threading
 from argparse import Namespace
 from datetime import datetime
@@ -91,6 +93,25 @@ class Command:
             sudo_thread = threading.Thread(target=_keep_sudo, daemon=True)
             sudo_thread.start()
 
+        inhibit_proc: subprocess.Popen[bytes] | None = None
+        if shutil.which("systemd-inhibit"):
+            try:
+                inhibit_proc = subprocess.Popen(
+                    [
+                        "systemd-inhibit",
+                        "--what=idle:sleep:handle-lid-switch",
+                        "--who=nilastia-installer",
+                        "--why=Installing Nilastia",
+                        "sleep",
+                        "infinity",
+                    ],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            except OSError:
+                inhibit_proc = None
+
         try:
             errors = run_steps_with_tui(
                 title="Installer",
@@ -98,6 +119,12 @@ class Command:
                 use_tui=not no_tui,
             )
         finally:
+            if inhibit_proc is not None:
+                inhibit_proc.terminate()
+                try:
+                    inhibit_proc.wait(timeout=1.0)
+                except subprocess.TimeoutExpired:
+                    inhibit_proc.kill()
             sudo_stop.set()
             if sudo_thread is not None:
                 sudo_thread.join(timeout=1.0)
@@ -284,22 +311,20 @@ class Command:
 
         if profile.family == "arch":
             if native:
-                # Filter out packages already satisfied (including -git / provides like quickshell-git)
-                unsatisfied: list[str] = []
-                for pkg in native:
-                    if subprocess.run(["pacman", "-T", pkg], capture_output=True).returncode != 0:
-                        unsatisfied.append(pkg)
+                # Batch-check unsatisfied dependencies (including -git / provides like quickshell-git)
+                unsat_proc = subprocess.run(["pacman", "-T", *native], capture_output=True, text=True)
+                unsatisfied = [line.strip() for line in unsat_proc.stdout.splitlines() if line.strip()]
                 repo_pkgs: list[str] = []
-                for pkg in unsatisfied:
-                    if subprocess.run(["pacman", "-Si", pkg], capture_output=True).returncode == 0:
-                        repo_pkgs.append(pkg)
-                    elif pkg not in aur:
-                        aur.append(pkg)
+                if unsatisfied:
+                    slq_proc = subprocess.run(["pacman", "-Slq"], capture_output=True, text=True)
+                    repo_set = set(slq_proc.stdout.splitlines())
+                    for pkg in unsatisfied:
+                        if pkg in repo_set or subprocess.run(["pacman", "-Si", pkg], capture_output=True).returncode == 0:
+                            repo_pkgs.append(pkg)
+                        elif pkg not in aur:
+                            aur.append(pkg)
                 if repo_pkgs:
-                    pac_flag = "-S" if os.environ.get("NILASTIA_DB_SYNCED") == "1" else "-Syu"
-                    cmd = ["sudo", "pacman", pac_flag, "--needed", "--noconfirm"]
-                    cmd.extend(repo_pkgs)
-                    stream_command(cmd, log_cb)
+                    self._install_pacman_packages(repo_pkgs, log_cb)
                 else:
                     log_cb("All native Arch packages already satisfied.")
 
@@ -328,6 +353,68 @@ class Command:
         elif profile.family == "fedora" and native:
             cmd = ["sudo", "dnf", "install", "-y"] + native
             stream_command(cmd, log_cb)
+
+        self._ensure_python_deps(log_cb)
+
+    def _ensure_python_deps(self, log_cb: Callable[[str], None]) -> None:
+        """Ensure materialyoucolor is importable by the CLI even if AUR failed or on Fedora."""
+        chk = subprocess.run(["python3", "-c", "import materialyoucolor"], capture_output=True)
+        if chk.returncode == 0:
+            return
+        log_cb("materialyoucolor Python package missing; installing via pip fallback...")
+        rc = stream_command(
+            ["python3", "-m", "pip", "install", "--user", "--break-system-packages", "materialyoucolor"],
+            log_cb,
+            check=False,
+        )
+        if rc != 0:
+            stream_command(
+                ["python3", "-m", "pip", "install", "--user", "materialyoucolor"],
+                log_cb,
+                check=False,
+            )
+
+    def _pacman_parallel_conf(self) -> Path | None:
+        """Create a temporary pacman.conf with ParallelDownloads = 10."""
+        src = Path("/etc/pacman.conf")
+        if not src.is_file():
+            return None
+        text = src.read_text(errors="replace")
+        if re.search(r"^\s*#?\s*ParallelDownloads\s*=", text, flags=re.MULTILINE):
+            patched = re.sub(
+                r"^\s*#?\s*ParallelDownloads\s*=.*$",
+                "ParallelDownloads = 10",
+                text,
+                count=1,
+                flags=re.MULTILINE,
+            )
+        else:
+            patched = text.replace("[options]", "[options]\nParallelDownloads = 10", 1)
+        fd, tmp_path = tempfile.mkstemp(prefix="nilastia-pacman-", suffix=".conf")
+        with os.fdopen(fd, "w") as f:
+            f.write(patched)
+        return Path(tmp_path)
+
+    def _install_pacman_packages(self, repo_pkgs: list[str], log_cb: Callable[[str], None]) -> None:
+        """Install repo packages with parallel downloads and one automatic DB/keyring recovery retry."""
+        tmp_conf = self._pacman_parallel_conf()
+        conf_args = ["--config", str(tmp_conf)] if tmp_conf else []
+        try:
+            pac_flag = "-S" if os.environ.get("NILASTIA_DB_SYNCED") == "1" else "-Syu"
+            cmd = ["sudo", "pacman", *conf_args, pac_flag, "--needed", "--noconfirm", *repo_pkgs]
+            rc = stream_command(cmd, log_cb, check=False)
+            if rc != 0:
+                log_cb("pacman failed — refreshing package databases & keyring before retrying...")
+                stream_command(
+                    ["sudo", "pacman", *conf_args, "-Sy", "--needed", "--noconfirm", "archlinux-keyring"],
+                    log_cb,
+                    check=False,
+                )
+                retry_cmd = ["sudo", "pacman", *conf_args, "-Syu", "--needed", "--noconfirm", *repo_pkgs]
+                stream_command(retry_cmd, log_cb, check=True)
+        finally:
+            if tmp_conf is not None:
+                tmp_conf.unlink(missing_ok=True)
 
     def _ensure_quickshell_abi(self, log_cb: Callable[[str], None]) -> None:
         if not shutil.which("quickshell"):
@@ -447,6 +534,14 @@ class Command:
                 if shutil.which("fc-cache"):
                     subprocess.run(["fc-cache", "-f", str(fonts_dest)], capture_output=True)
 
+        # Ensure ~/Pictures/Wallpapers exists and has a default wallpaper
+        walls_dir = Path.home() / "Pictures" / "Wallpapers"
+        walls_dir.mkdir(parents=True, exist_ok=True)
+        default_wall = root / "assets" / "wallpaper.webp"
+        if default_wall.is_file() and not any(walls_dir.iterdir()):
+            shutil.copy2(default_wall, walls_dir / "default.webp")
+            log_cb(f"Seeded default wallpaper -> {walls_dir / 'default.webp'}")
+
     def _step_deploy_niri(self, root: Path, log_cb: Callable[[str], None]) -> None:
         repo_niri = root / "niri"
         if not repo_niri.is_dir():
@@ -516,14 +611,20 @@ class Command:
 
         res = subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True, text=True)
         if res.returncode == 0:
-            subprocess.run(
-                ["systemctl", "--user", "enable", "niri-nilastia-shell.service"],
-                capture_output=True,
-                text=True,
-            )
-            log_cb("Enabled niri-nilastia-shell.service")
+            for unit in ("niri-nilastia-shell.service", "pipewire.service", "pipewire-pulse.service", "wireplumber.service"):
+                subprocess.run(
+                    ["systemctl", "--user", "enable", unit],
+                    capture_output=True,
+                    text=True,
+                )
+            log_cb("Enabled niri-nilastia-shell & PipeWire user services")
         else:
             log_cb("Note: systemd user bus not active in current shell; enable service after login.")
+
+        if shutil.which("bluetoothctl"):
+            bt_res = subprocess.run(["systemctl", "is-enabled", "--quiet", "bluetooth"], capture_output=True)
+            if bt_res.returncode != 0:
+                stream_command(["sudo", "systemctl", "enable", "--now", "bluetooth"], log_cb, check=False)
 
         if shutil.which("NetworkManager"):
             nm_res = subprocess.run(["systemctl", "is-enabled", "--quiet", "NetworkManager"], capture_output=True)

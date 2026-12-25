@@ -40,19 +40,7 @@ PageBase {
                 shapeMorph: true
                 horizontalPadding: Tokens.padding.extraLarge
                 verticalPadding: Tokens.padding.medium
-                onClicked: zenityPicker.running = true
-            }
-
-            IconTextButton {
-                icon: "construction"
-                text: qsTr("Parallax")
-                font: Tokens.font.body.large
-                isRound: true
-                shapeMorph: true
-                horizontalPadding: Tokens.padding.extraLarge
-                verticalPadding: Tokens.padding.medium
-                type: IconTextButton.Tonal
-                onClicked: root.nState.openSubPage(5)
+                onClicked: wallPicker.open()
             }
 
             IconTextButton {
@@ -189,22 +177,14 @@ PageBase {
     }
 
     resources: [
-        Process {
-            id: zenityPicker
-            command: ["zenity", "--file-selection", "--title=Select Wallpaper", "--file-filter=Wallpaper Files | *.jpg *.jpeg *.png *.webp *.gif *.mp4 *.webm *.mkv *.json *.nilawall"]
-
-            onExited: (exitCode, exitStatus) => {
-                if (exitCode === 0) {
-                    let chosenPath = collector.text.trim();
-                    if (chosenPath) {
-                        Wallpapers.setWallpaper(chosenPath);
-                        root.nState.closeSubPage();
-                    }
-                }
-            }
-
-            stdout: StdioCollector {
-                id: collector
+        FileDialog {
+            id: wallPicker
+            title: qsTr("Select Wallpaper")
+            filterLabel: qsTr("Supported Wallpaper Files")
+            filters: ["jpg", "jpeg", "png", "webp", "gif", "mp4", "webm", "mkv"]
+            onAccepted: path => {
+                Wallpapers.setWallpaper(path);
+                root.nState.closeSubPage();
             }
         }
     ]

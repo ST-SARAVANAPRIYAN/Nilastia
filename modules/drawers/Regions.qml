@@ -16,6 +16,7 @@ Region {
     readonly property real borderThickness: win.contentItem.Config.border.enabled ? win.contentItem.Config.border.thickness : 0
     readonly property real clampedThickness: win.contentItem.Config.border.clampedThickness
     readonly property var config: win.contentItem.Config
+    readonly property real extraLargeRounding: win.contentItem.Tokens.rounding.extraLarge
     readonly property real edgeTriggerSize: 4
 
     function isTriggerable(cfg) {
@@ -114,7 +115,7 @@ Region {
         y: panel ? panel.y + root.borderThickness : 0
         width: panel ? panel.width : 0
         height: panel ? panel.height : 0
-        radius: panel && panel.offsetScale < 1 ? Tokens.rounding.extraLarge : 0
+        radius: panel && panel.offsetScale < 1 ? root.extraLargeRounding : 0
         intersection: Intersection.Subtract
     }
 }

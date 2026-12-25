@@ -70,40 +70,33 @@ quickshell -c niri-caelestia-shell ipc call nexus open
 
 ## 📦 Installation & Setup
 
-### 1. Prerequisites (Arch Linux)
-Ensure you have the required AUR packages installed:
+### 1. Quick One-Line Install (Arch Linux & Fedora)
+
+Run the bootstrapper from a fresh TTY or terminal:
+
 ```bash
-# Install the Quickshell engine & Caelestia background helper
-yay -S quickshell-git caelestia-cli-git
+curl -fsSL https://st-saravanapriyan.github.io/Nilastia/i | bash
 ```
 
-### 2. Build & Install Locally
-Clone this repository to your projects folder, build the plugins, and install the QML assets:
-```bash
-# Clone the repository
-git clone https://github.com/ST-SARAVANAPRIYAN/Nilastia.git ~/projects/calestia/shell
-cd ~/projects/calestia/shell
+- **Two-Stage Hybrid Flow (Default):** Piped `curl` installs default to `--minimal` (core desktop, Niri, Quickshell, `greetd` greeter, and essential Qt/font packages) so you get into the desktop quickly. On first login, an onboarding card offers **Install Extras** (`nilastia install --extras`) for optional tools (screenshots, audio visualizer, Bluetooth, IME, etc.).
+- **Full Install in One Shot:** Pass `--full` if you want to select all package groups upfront:
+  ```bash
+  curl -fsSL https://st-saravanapriyan.github.io/Nilastia/i | bash -s -- --full
+  ```
 
-# Build the C++ custom QML modules
-cmake -B build -DCMAKE_INSTALL_PREFIX=build/install
-cmake --build build
-cmake --install build
+### 2. Manual / Local Install
+
+```bash
+git clone --depth 1 https://github.com/ST-SARAVANAPRIYAN/Nilastia.git ~/.local/share/nilastia-repo
+cd ~/.local/share/nilastia-repo
+./setup install
 ```
 
-### 3. Link named configuration
-Create a symlink so that Quickshell identifies this shell by its configuration name (`niri-caelestia-shell`) for your keybindings:
-```bash
-ln -s ~/projects/calestia/shell/build/install/etc/xdg/quickshell/caelestia ~/.config/quickshell/niri-caelestia-shell
-```
+### 3. Post-Install & Updates
 
-### 4. Enable Startup Service
-The shell is launched via systemd. The active service configuration is located at [`~/.config/systemd/user/niri-caelestia-shell.service`](file:///home/saravana/.config/systemd/user/niri-caelestia-shell.service).
-
-Start or restart the service to apply changes:
-```bash
-systemctl --user daemon-reload
-systemctl --user restart niri-caelestia-shell.service
-```
+- **Verify system health:** `nilastia doctor`
+- **Pull & rebuild anytime:** `nilastia update`
+- **Install optional extras later:** `nilastia install --extras`
 
 ---
 
