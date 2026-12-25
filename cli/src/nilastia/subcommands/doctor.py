@@ -5,6 +5,7 @@ from argparse import Namespace
 from pathlib import Path
 
 from nilastia.utils.io import confirm, fatal, info, log, warn
+from nilastia.utils.system import detect_system, repo_root
 
 class Command:
     args: Namespace
@@ -20,16 +21,17 @@ class Command:
         priority_ok = self.check_process_priorities()
         deps_ok = self.check_dependencies()
         session_ok = self.check_sessions()
+        greeter_ok = self.check_greeter()
 
         print()
-        if gpu_ok and priority_ok and deps_ok and session_ok:
+        if gpu_ok and priority_ok and deps_ok and session_ok and greeter_ok:
             info("Everything looks great! Your system is healthy.")
         else:
             warn("Some diagnostic checks returned warnings/errors. See above for details.")
 
     def check_gpu_driver(self) -> bool:
         print()
-        log("[1/4] Checking GPU Driver configurations...")
+        log("[1/5] Checking GPU Driver configurations...")
         try:
             lspci_out = subprocess.check_output("lspci -k", shell=True, text=True)
         except Exception:
@@ -113,7 +115,7 @@ class Command:
 
     def check_process_priorities(self) -> bool:
         print()
-        log("[2/4] Checking CPU scheduling priorities (Nice levels)...")
+        log("[2/5] Checking CPU scheduling priorities (Nice levels)...")
         
         # Check running Niri process Nice value
         niri_nice = self.get_process_nice("niri")
@@ -197,7 +199,7 @@ class Command:
 
     def check_dependencies(self) -> bool:
         print()
-        log("[3/4] Scanning required packages and binaries...")
+        log("[3/5] Scanning required packages and binaries...")
         
         required = [
             ("niri", "Wayland Tiling Compositor"),
@@ -224,7 +226,7 @@ class Command:
 
     def check_sessions(self) -> bool:
         print()
-        log("[4/4] Verifying display manager sessions...")
+        log("[4/5] Verifying display manager sessions...")
         
         desktop_session = Path("/usr/share/wayland-sessions/niri.desktop")
         if not desktop_session.exists():
@@ -256,3 +258,69 @@ DesktopNames=niri
             info("  Niri session registered successfully!")
         except Exception as e:
             warn(f"  Failed to register session: {e}")
+
+    def check_greeter(self) -> bool:
+        print()
+        log("[5/5] Checking Nilastia Greeter (greetd)...")
+
+        profile = detect_system()
+        if not profile.has_systemd:
+            info("  Systemd not active; skipping greetd check.")
+            return True
+
+        greetd_enabled = subprocess.run(["systemctl", "is-enabled", "--quiet", "greetd.service"], capture_output=True).returncode == 0
+        greeter_bin = Path("/usr/local/bin/nilastia-greeter").is_file()
+        if greetd_enabled and greeter_bin:
+            info("  Nilastia Greeter (greetd) is installed and enabled.")
+            return True
+
+        active_dm = profile.display_manager if profile.display_manager and profile.display_manager != "greetd" else None
+        if active_dm:
+            warn(f"  Another display manager is currently enabled ({active_dm}).")
+        else:
+            warn("  Nilastia Greeter (greetd) is not installed/enabled.")
+
+        if confirm("Would you like to install and enable Nilastia Greeter (greetd)?", default=(active_dm is None)):
+            return self.fix_greeter(profile, active_dm)
+
+        info("  Keeping current login setup (greetd skipped).")
+        return True
+
+    def fix_greeter(self, profile, active_dm: str | None) -> bool:
+        greeter_src = repo_root() / "extras" / "greeter"
+        if not greeter_src.is_dir():
+            warn(f"  Greeter assets not found at {greeter_src}.")
+            return False
+
+        try:
+            missing_pkgs = [b for b in ("greetd", "cage", "foot") if shutil.which(b) is None]
+            if missing_pkgs:
+                log(f"  Installing missing greeter packages ({', '.join(missing_pkgs)})...")
+                if profile.pkg_manager == "pacman":
+                    subprocess.run(["sudo", "pacman", "-S", "--needed", "--noconfirm", "greetd", "cage", "foot"], check=True)
+                elif profile.pkg_manager == "dnf":
+                    subprocess.run(["sudo", "dnf", "install", "-y", "greetd", "cage", "foot"], check=True)
+                else:
+                    warn("  Unsupported package manager; install greetd, cage, and foot manually first.")
+                    return False
+
+            if active_dm:
+                log(f"  Disabling existing display manager ({active_dm}.service)...")
+                subprocess.run(["sudo", "systemctl", "disable", f"{active_dm}.service"], check=False)
+
+            subprocess.run(["sudo", "mkdir", "-p", "/etc/greetd", "/var/lib/greetd/.cache"], check=True)
+            subprocess.run(
+                ["sudo", "install", "-m", "755", str(greeter_src / "nilastia-greeter"), "/usr/local/bin/nilastia-greeter"],
+                check=True,
+            )
+            for cfg_name in ("foot.ini", "nilastia-scheme.json", "config.toml"):
+                src = greeter_src / cfg_name
+                if src.is_file():
+                    subprocess.run(["sudo", "install", "-m", "644", str(src), f"/etc/greetd/{cfg_name}"], check=True)
+            subprocess.run(["sudo", "chown", "-R", "greeter:greeter", "/var/lib/greetd"], check=False)
+            subprocess.run(["sudo", "systemctl", "enable", "greetd.service"], check=True)
+            info("  Nilastia Greeter (greetd) installed and enabled! It will take effect on next reboot.")
+            return True
+        except Exception as e:
+            warn(f"  Failed to configure Nilastia Greeter: {e}")
+            return False
