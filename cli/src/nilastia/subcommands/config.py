@@ -21,7 +21,7 @@ class Command:
             print(
                 "Error: nilastia-needle plugin is not installed.\n\n"
                 "Install it via:\n"
-                "  pip install -e /home/saravana/projects/nilastia-needle --user --break-system-packages",
+                "  pip install nilastia-needle --user --break-system-packages",
                 file=sys.stderr
             )
             sys.exit(1)

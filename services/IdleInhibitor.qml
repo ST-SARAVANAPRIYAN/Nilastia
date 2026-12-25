@@ -30,7 +30,7 @@ Singleton {
         } else {
             systemdInhibitProc.running = false;
             Quickshell.execDetached(["/usr/bin/pkill", "-f", "systemd-inhibit --what=idle:sleep:handle-lid-switch --who=Nilastia"]);
-            Quickshell.execDetached(["rm", "-f", "/home/saravana/.local/state/nilastia/keepawake"]);
+            Quickshell.execDetached(["sh", "-c", "rm -f \"$HOME/.local/state/nilastia/keepawake\""]);
         }
     }
 
