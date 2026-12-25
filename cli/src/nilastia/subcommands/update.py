@@ -126,7 +126,7 @@ class Command:
                 ExecutionStep(
                     id="git_pull",
                     label="Pull latest Nilastia repository changes",
-                    fn=lambda cb: stream_command(["git", "-C", str(root), "pull", "--ff-only"], cb),
+                    fn=lambda cb: self._step_git_pull(root, cb),
                 )
             )
 
@@ -190,13 +190,20 @@ class Command:
                 stderr=subprocess.DEVNULL,
             ).strip()
             dirty_out = subprocess.check_output(
-                ["git", "-C", str(root), "status", "--porcelain"],
+                ["git", "-C", str(root), "status", "--porcelain", "--untracked-files=no"],
                 text=True,
                 stderr=subprocess.DEVNULL,
             ).strip()
             return f"Repo: branch '{branch}' @ {rev}", bool(dirty_out)
         except Exception:
             return "Git status unavailable.", False
+
+    def _step_git_pull(self, root: Path, log_cb: Callable[[str], None]) -> None:
+        rc = stream_command(["git", "-C", str(root), "pull", "--ff-only"], log_cb, check=False)
+        if rc != 0:
+            log_cb("Fast-forward pull failed (shallow/diverged); fetching origin and rebasing...")
+            stream_command(["git", "-C", str(root), "fetch", "origin"], log_cb)
+            stream_command(["git", "-C", str(root), "pull", "--rebase", "--autostash"], log_cb)
 
     def _step_backup(self, log_cb: Callable[[str], None]) -> None:
         log_cb("Running nilastia backup create...")
