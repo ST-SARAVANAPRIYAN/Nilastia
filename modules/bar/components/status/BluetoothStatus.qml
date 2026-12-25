@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Bluetooth
 import Nilastia.Config
 import qs.components
 import qs.utils
@@ -12,6 +13,7 @@ Item {
     id: root
 
     required property color colour
+    readonly property bool btEnabled: (Bluetooth.defaultAdapter?.enabled ?? false) || SystemBluetooth.enabled // qmllint disable unresolved-type
 
     implicitWidth: layout.implicitWidth
     implicitHeight: layout.implicitHeight
@@ -31,9 +33,9 @@ Item {
         MaterialIcon {
             animate: true
             text: {
-                if (!SystemBluetooth.enabled)
+                if (!root.btEnabled)
                     return "bluetooth_disabled";
-                if (SystemBluetooth.devices.values.some(d => d.connected))
+                if (Bluetooth.devices.values.some(d => d.connected)) // qmllint disable unresolved-type
                     return "bluetooth_connected";
                 return "bluetooth";
             }
@@ -43,13 +45,13 @@ Item {
         // Connected bluetooth devices
         Repeater {
             model: ScriptModel {
-                values: SystemBluetooth.devices.values.filter(d => d.connected)
+                values: Bluetooth.devices.values.filter(d => d.state !== BluetoothDeviceState.Disconnected) // qmllint disable unresolved-type
             }
 
             MaterialIcon {
                 id: device
 
-                required property var modelData
+                required property BluetoothDevice modelData
 
                 animate: true
                 text: Icons.getBluetoothIcon(modelData?.icon)
@@ -57,7 +59,7 @@ Item {
                 fill: 1
 
                 SequentialAnimation on opacity {
-                    running: !device.modelData?.connected
+                    running: device.modelData?.state !== BluetoothDeviceState.Connected // qmllint disable unresolved-type
                     alwaysRunToEnd: true
                     loops: Animation.Infinite
 
