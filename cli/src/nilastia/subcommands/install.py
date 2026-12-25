@@ -452,13 +452,29 @@ class Command:
                 shutil.rmtree(yay_tmp, ignore_errors=True)
                 aur = shutil.which("yay")
             if aur:
-                if subprocess.run(["pacman", "-Q", "quickshell"], capture_output=True).returncode == 0:
-                    stream_command(["sudo", "pacman", "-Rdd", "--noconfirm", "quickshell"], log_cb, check=False)
-                rc = stream_command([aur, "-S", "--rebuild", "--noconfirm", "quickshell-git"], log_cb, check=False)
+                rc = stream_command(
+                    [aur, "-S", "--rebuild", "--noconfirm", "--answerdiff", "None", "--answerclean", "None", "quickshell-git"],
+                    log_cb,
+                    check=False,
+                )
                 if rc != 0:
-                    log_cb("Warning: quickshell-git rebuild failed; shell may crash until rebuilt against current Qt.")
-            else:
-                log_cb("Warning: quickshell needs rebuild against current Qt (install quickshell-git from AUR).")
+                    log_cb("yay rebuild failed; building quickshell-git directly via makepkg...")
+                    qs_tmp = Path("/tmp/nilastia-quickshell-git")
+                    if qs_tmp.exists():
+                        shutil.rmtree(qs_tmp)
+                    stream_command(
+                        ["git", "clone", "--depth", "1", "https://aur.archlinux.org/quickshell-git.git", str(qs_tmp)],
+                        log_cb,
+                    )
+                    rc = stream_command(["makepkg", "-si", "--noconfirm"], log_cb, cwd=str(qs_tmp), check=False)
+                    shutil.rmtree(qs_tmp, ignore_errors=True)
+                if rc != 0 and not shutil.which("quickshell"):
+                    raise RuntimeError("quickshell-git build failed and quickshell is missing.")
+            elif not shutil.which("quickshell"):
+                raise RuntimeError("quickshell is missing and no AUR helper is available.")
+
+        if not shutil.which("quickshell"):
+            raise RuntimeError("quickshell binary is missing after package installation.")
 
     def _step_check_binaries(self, log_cb: Callable[[str], None]) -> None:
         core = [g for g in PACKAGE_GROUPS if g.required]
