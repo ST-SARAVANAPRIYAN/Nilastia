@@ -200,7 +200,7 @@ PACKAGE_GROUPS: tuple[PackageGroup, ...] = (
         title="Adaptive Power Profile Daemon",
         description="tuned-ppd (recommended on laptops — skipped in VMs or if another daemon is active)",
         required=False,
-        default_enabled=False,
+        default_enabled=True,
         arch_official=("tuned", "tuned-ppd"),
         fedora=("tuned", "tuned-ppd"),
     ),

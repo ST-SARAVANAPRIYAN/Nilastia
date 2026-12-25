@@ -151,8 +151,15 @@ class Command:
             for group in PACKAGE_GROUPS:
                 if extras and group.required:
                     continue
-                enabled = (group.required or group.id == "greeter") if minimal else group.default_enabled
-                if group.id == "power_daemon" and profile.power_daemon:
+                enabled = (
+                    (
+                        group.required
+                        or group.id in ("greeter", "fonts_icons", "screen_capture", "bluetooth", "power_daemon")
+                    )
+                    if minimal
+                    else group.default_enabled
+                )
+                if group.id == "power_daemon" and (profile.power_daemon or profile.is_vm):
                     enabled = False
                 if group.id == "greeter" and profile.display_manager and profile.display_manager != "greetd":
                     enabled = False
