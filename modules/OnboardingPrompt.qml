@@ -103,7 +103,7 @@ Scope {
                                 anchors.centerIn: parent
                                 text: "download"
                                 color: Colours.palette.m3onPrimaryContainer
-                                font.pointSize: 18
+                                fontStyle: Tokens.font.icon.normal
                             }
                         }
 

@@ -253,6 +253,13 @@ class Command:
         stream_command(["cmake", "--build", str(build_dir), f"-j{jobs}"], log_cb, cwd=str(root))
         stream_command(["cmake", "--install", str(build_dir)], log_cb, cwd=str(root))
 
+        nexus_desktop = root / "extras" / "nilastia-nexus.desktop"
+        if nexus_desktop.is_file():
+            apps_dir = Path.home() / ".local" / "share" / "applications"
+            apps_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(nexus_desktop, apps_dir / "nilastia-nexus.desktop")
+            log_cb(f"Updated {apps_dir / 'nilastia-nexus.desktop'}")
+
     def _step_restart_shell(self, log_cb: Callable[[str], None]) -> None:
         res = subprocess.run(
             ["systemctl", "--user", "is-active", "--quiet", "niri-nilastia-shell.service"],

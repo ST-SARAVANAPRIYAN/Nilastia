@@ -565,6 +565,14 @@ class Command:
             shutil.copy2(default_wall, walls_dir / "default.webp")
             log_cb(f"Seeded default wallpaper -> {walls_dir / 'default.webp'}")
 
+        # Install desktop launcher for Nilastia Settings (Nexus)
+        nexus_desktop = root / "extras" / "nilastia-nexus.desktop"
+        if nexus_desktop.is_file():
+            apps_dir = Path.home() / ".local" / "share" / "applications"
+            apps_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(nexus_desktop, apps_dir / "nilastia-nexus.desktop")
+            log_cb(f"Installed {apps_dir / 'nilastia-nexus.desktop'}")
+
     def _step_deploy_niri(self, root: Path, log_cb: Callable[[str], None]) -> None:
         repo_niri = root / "niri"
         if not repo_niri.is_dir():
