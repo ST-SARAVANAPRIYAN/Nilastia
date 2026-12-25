@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from argparse import Namespace
 from pathlib import Path
@@ -76,6 +77,20 @@ class Command:
             ),
         ]
 
+        if profile.has_systemd:
+            greetd_enabled = subprocess.run(["systemctl", "is-enabled", "--quiet", "greetd.service"], capture_output=True).returncode == 0
+            greeter_bin = Path("/usr/local/bin/nilastia-greeter").is_file()
+            if not (greetd_enabled and greeter_bin):
+                items.append(
+                    ChecklistItem(
+                        id="upd:greeter",
+                        label="Install & enable Nilastia Greeter (greetd)",
+                        description="Set up Nilastia's login greeter (disables conflicting DM if active)",
+                        enabled=profile.display_manager is None,
+                        locked=False,
+                    )
+                )
+
         if not noconfirm and not no_tui:
             wizard = InteractiveWizard(
                 mode_title="Updater",
@@ -132,7 +147,16 @@ class Command:
                 )
             )
 
-        if "upd:sys_pkgs" in selected and profile.pkg_manager in ("pacman", "dnf"):
+        if "upd:greeter" in selected and profile.has_systemd:
+            steps.append(
+                ExecutionStep(
+                    id="greeter",
+                    label="Install & enable Nilastia Greeter (greetd)",
+                    fn=lambda cb: self._step_greeter(root, profile, cb),
+                )
+            )
+
+        if ("upd:sys_pkgs" in selected and profile.pkg_manager in ("pacman", "dnf")) or ("upd:greeter" in selected and profile.has_systemd):
             if subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode != 0:
                 subprocess.run(["sudo", "-v"], check=False)
 
@@ -231,6 +255,37 @@ class Command:
             stream_command(["systemctl", "--user", "restart", "niri-nilastia-shell.service"], log_cb)
         else:
             log_cb("niri-nilastia-shell.service is not currently running; skipping restart.")
+
+    def _step_greeter(self, root: Path, profile: SystemProfile, log_cb: Callable[[str], None]) -> None:
+        greeter_src = root / "extras" / "greeter"
+        if not greeter_src.is_dir():
+            log_cb("extras/greeter not found; skipping.")
+            return
+        missing_pkgs = [b for b in ("greetd", "cage", "foot") if shutil.which(b) is None]
+        if missing_pkgs:
+            if profile.pkg_manager == "pacman":
+                stream_command(["sudo", "pacman", "-S", "--needed", "--noconfirm", "greetd", "cage", "foot"], log_cb)
+            elif profile.pkg_manager == "dnf":
+                stream_command(["sudo", "dnf", "install", "-y", "greetd", "cage", "foot"], log_cb)
+            else:
+                raise RuntimeError("Install greetd, cage, and foot manually first.")
+        if profile.display_manager and profile.display_manager != "greetd":
+            stream_command(["sudo", "systemctl", "disable", f"{profile.display_manager}.service"], log_cb, check=False)
+        stream_command(["sudo", "mkdir", "-p", "/etc/greetd", "/var/lib/greetd/.cache"], log_cb)
+        stream_command(
+            ["sudo", "install", "-m", "755", str(greeter_src / "nilastia-greeter"), "/usr/local/bin/nilastia-greeter"],
+            log_cb,
+        )
+        for cfg_name in ("foot.ini", "nilastia-scheme.json", "config.toml"):
+            src = greeter_src / cfg_name
+            if src.is_file():
+                stream_command(
+                    ["sudo", "install", "-m", "644", str(src), f"/etc/greetd/{cfg_name}"],
+                    log_cb,
+                )
+        stream_command(["sudo", "chown", "-R", "greeter:greeter", "/var/lib/greetd"], log_cb, check=False)
+        stream_command(["sudo", "systemctl", "enable", "greetd.service"], log_cb)
+        log_cb("Enabled greetd.service with Nilastia Greeter.")
 
     def _save_state(self, root: Path) -> None:
         try:
