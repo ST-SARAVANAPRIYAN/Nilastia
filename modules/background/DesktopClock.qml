@@ -207,21 +207,6 @@ Item {
             if (!root.wallpaper) return;
             const curPos = mapToItem(root.wallpaper, event.x, event.y);
 
-            const cx = root.wallpaper.width / 2;
-            const cy = root.wallpaper.height / 2;
-            if (cx > 0 && cy > 0) {
-                const rawTx = Math.max(-1.0, Math.min(1.0, (curPos.x - cx) / cx));
-                const rawTy = Math.max(-1.0, Math.min(1.0, (curPos.y - cy) / cy));
-                const tx = Math.sign(rawTx) * Math.pow(Math.abs(rawTx), 0.7);
-                const ty = Math.sign(rawTy) * Math.pow(Math.abs(rawTy), 0.7);
-                const comp = ShellState.forActive() ? ShellState.componentsFor(ShellState.forActive().modelData) : null;
-                const wp = comp ? comp.wallpaperItem : null;
-                if (wp && wp.item) {
-                    wp.item.targetX = tx;
-                    wp.item.targetY = ty;
-                }
-            }
-
             if (Time.clockLockPosition || !pressed || (event.buttons & Qt.LeftButton) === 0)
                 return;
 
