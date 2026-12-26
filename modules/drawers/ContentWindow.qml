@@ -499,14 +499,14 @@ StyledWindow {
     }
 
     readonly property bool shellBlurActive: Compositor.layer_blur_enabled
-    readonly property bool anyBlurPanelOpen: (root.screenState.dashboard && panels.dashboard.offsetScale < 0.05)
-        || (root.screenState.launcher && panels.launcher.offsetScale < 0.05)
-        || (root.screenState.sidebar && panels.sidebar.offsetScale < 0.05)
-        || (root.screenState.clipboard && panels.clipboard.offsetScale < 0.05)
-        || (root.screenState.session && panels.session.offsetScale < 0.05)
+    readonly property bool anyBlurPanelOpen: (root.screenState.dashboard && panels.dashboard.offsetScale <= 0.001)
+        || (root.screenState.launcher && panels.launcher.offsetScale <= 0.001)
+        || (root.screenState.sidebar && panels.sidebar.offsetScale <= 0.001)
+        || (root.screenState.clipboard && panels.clipboard.offsetScale <= 0.001)
+        || (root.screenState.session && panels.session.offsetScale <= 0.001)
         || panels.popouts.hasCurrent
-        || (root.screenState.utilities && panels.utilities.offsetScale < 0.05)
-        || (root.screenState.osd || (panels.osd && panels.osd.offsetScale < 0.05))
+        || (root.screenState.utilities && panels.utilities.offsetScale <= 0.001)
+        || (root.screenState.osd || (panels.osd && panels.osd.offsetScale <= 0.001))
         || panels.notifications.visible
 
     // Dedicated unmapped-at-idle blur backdrop window behind ContentWindow (Option 2A).
@@ -548,40 +548,40 @@ StyledWindow {
                 Region {
                     x: dashBg.x
                     y: 0
-                    width: root.screenState.dashboard && panels.dashboard.offsetScale < 0.05 ? dashBg.width : 0
-                    height: root.screenState.dashboard && panels.dashboard.offsetScale < 0.05 ? dashBg.height : 0
+                    width: root.screenState.dashboard && panels.dashboard.offsetScale <= 0.001 ? dashBg.width : 0
+                    height: root.screenState.dashboard && panels.dashboard.offsetScale <= 0.001 ? dashBg.height : 0
                     radius: dashBg.radius
                 }
 
                 Region {
                     x: launcherBg.x
                     y: launcherBg.y
-                    width: root.screenState.launcher && panels.launcher.offsetScale < 0.05 ? launcherBg.width : 0
-                    height: root.screenState.launcher && panels.launcher.offsetScale < 0.05 ? launcherBg.height : 0
+                    width: root.screenState.launcher && panels.launcher.offsetScale <= 0.001 ? launcherBg.width : 0
+                    height: root.screenState.launcher && panels.launcher.offsetScale <= 0.001 ? launcherBg.height : 0
                     radius: launcherBg.radius
                 }
 
                 Region {
                     x: sidebarBg.x
                     y: sidebarBg.y
-                    width: root.screenState.sidebar && panels.sidebar.offsetScale < 0.05 ? sidebarBg.width : 0
-                    height: root.screenState.sidebar && panels.sidebar.offsetScale < 0.05 ? sidebarBg.height : 0
+                    width: root.screenState.sidebar && panels.sidebar.offsetScale <= 0.001 ? sidebarBg.width : 0
+                    height: root.screenState.sidebar && panels.sidebar.offsetScale <= 0.001 ? sidebarBg.height : 0
                     radius: sidebarBg.radius
                 }
 
                 Region {
                     x: clipboardBg.x
                     y: clipboardBg.y
-                    width: root.screenState.clipboard && panels.clipboard.offsetScale < 0.05 ? clipboardBg.width : 0
-                    height: root.screenState.clipboard && panels.clipboard.offsetScale < 0.05 ? clipboardBg.height : 0
+                    width: root.screenState.clipboard && panels.clipboard.offsetScale <= 0.001 ? clipboardBg.width : 0
+                    height: root.screenState.clipboard && panels.clipboard.offsetScale <= 0.001 ? clipboardBg.height : 0
                     radius: clipboardBg.radius
                 }
 
                 Region {
                     x: sessionBg.x
                     y: sessionBg.y
-                    width: root.screenState.session && panels.session.offsetScale < 0.05 ? sessionBg.width : 0
-                    height: root.screenState.session && panels.session.offsetScale < 0.05 ? sessionBg.height : 0
+                    width: root.screenState.session && panels.session.offsetScale <= 0.001 ? sessionBg.width : 0
+                    height: root.screenState.session && panels.session.offsetScale <= 0.001 ? sessionBg.height : 0
                     radius: sessionBg.radius
                 }
 
@@ -596,16 +596,16 @@ StyledWindow {
                 Region {
                     x: utilsBg.x
                     y: utilsBg.y
-                    width: root.screenState.utilities && panels.utilities.offsetScale < 0.05 ? utilsBg.width : 0
-                    height: root.screenState.utilities && panels.utilities.offsetScale < 0.05 ? utilsBg.height : 0
+                    width: root.screenState.utilities && panels.utilities.offsetScale <= 0.001 ? utilsBg.width : 0
+                    height: root.screenState.utilities && panels.utilities.offsetScale <= 0.001 ? utilsBg.height : 0
                     radius: utilsBg.radius
                 }
 
                 Region {
                     x: osdBg.x
                     y: osdBg.y
-                    width: root.screenState.osd || (panels.osd && panels.osd.offsetScale < 0.05) ? osdBg.width : 0
-                    height: root.screenState.osd || (panels.osd && panels.osd.offsetScale < 0.05) ? osdBg.height : 0
+                    width: root.screenState.osd || (panels.osd && panels.osd.offsetScale <= 0.001) ? osdBg.width : 0
+                    height: root.screenState.osd || (panels.osd && panels.osd.offsetScale <= 0.001) ? osdBg.height : 0
                     radius: osdBg.radius
                 }
 
