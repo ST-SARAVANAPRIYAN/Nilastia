@@ -499,21 +499,29 @@ StyledWindow {
     }
 
     readonly property bool shellBlurActive: Compositor.layer_blur_enabled
+    readonly property bool anyPanelOpen: (root.screenState.dashboard && panels.dashboard.offsetScale < 0.05)
+        || (root.screenState.launcher && panels.launcher.offsetScale < 0.05)
+        || (root.screenState.sidebar && panels.sidebar.offsetScale < 0.05)
+        || (root.screenState.clipboard && panels.clipboard.offsetScale < 0.05)
+        || (root.screenState.session && panels.session.offsetScale < 0.05)
+        || panels.popouts.hasCurrent
+        || (root.screenState.utilities && panels.utilities.offsetScale < 0.05)
+        || (root.screenState.osd || (panels.osd && panels.osd.offsetScale < 0.05))
+        || panels.notifications.visible
 
-    // Permanently bind blurRegionRef with its offscreen 1x1 anchor so Quickshell never unsets
-    // the Wayland blur region with nullptr. When shellBlurActive is false, all visual subregions
-    // evaluate to 0 width/height, ensuring zero blur is requested from the compositor.
+    // Permanently bind blurRegionRef with a 1x1 anchor so Quickshell never unsets
+    // the Wayland blur region with nullptr. When no panel is open, all visual subregions
+    // evaluate to 0 width/height, preventing continuous full-height bar blur overhead at 144Hz.
     BackgroundEffect.blurRegion: blurRegionRef
 
     Region {
         id: blurRegionRef
 
-        // Keep a non-empty offscreen region so Quickshell never unsets the Wayland blur
-        // region with set_blur_region(nullptr). This prevents Niri from falling back
-        // to fullscreen surface geometry blur, which erases application windows in X-ray mode.
+        // Keep a minimal 1x1 anchor at (0,0) so Quickshell never sends set_blur_region(nullptr),
+        // which would cause Niri to fall back to fullscreen surface blur in X-ray mode.
         Region {
-            x: -100
-            y: -100
+            x: 0
+            y: 0
             width: 1
             height: 1
         }
@@ -521,8 +529,8 @@ StyledWindow {
         Region {
             x: 0
             y: 0
-            width: shellBlurActive && (bar.implicitWidth > root.borderThickness) ? bar.implicitWidth : 0
-            height: shellBlurActive ? root.height : 0
+            width: shellBlurActive && Config.appearance.transparency.enabled && anyPanelOpen && (bar.implicitWidth > root.borderThickness) ? bar.implicitWidth : 0
+            height: shellBlurActive && Config.appearance.transparency.enabled && anyPanelOpen ? root.height : 0
         }
 
         Region {
