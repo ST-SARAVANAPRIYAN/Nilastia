@@ -499,7 +499,7 @@ StyledWindow {
     }
 
     readonly property bool shellBlurActive: Compositor.layer_blur_enabled
-    readonly property bool anyPanelOpen: (root.screenState.dashboard && panels.dashboard.offsetScale < 0.05)
+    readonly property bool anyBlurPanelOpen: (root.screenState.dashboard && panels.dashboard.offsetScale < 0.05)
         || (root.screenState.launcher && panels.launcher.offsetScale < 0.05)
         || (root.screenState.sidebar && panels.sidebar.offsetScale < 0.05)
         || (root.screenState.clipboard && panels.clipboard.offsetScale < 0.05)
@@ -529,8 +529,8 @@ StyledWindow {
         Region {
             x: 0
             y: 0
-            width: shellBlurActive && Config.appearance.transparency.enabled && anyPanelOpen && (bar.implicitWidth > root.borderThickness) ? bar.implicitWidth : 0
-            height: shellBlurActive && Config.appearance.transparency.enabled && anyPanelOpen ? root.height : 0
+            width: shellBlurActive && Config.appearance.transparency.enabled && anyBlurPanelOpen && (bar.implicitWidth > root.borderThickness) ? bar.implicitWidth : 0
+            height: shellBlurActive && Config.appearance.transparency.enabled && anyBlurPanelOpen ? root.height : 0
         }
 
         Region {
