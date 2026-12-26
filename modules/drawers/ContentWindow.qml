@@ -99,7 +99,7 @@ StyledWindow {
 
     name: "drawers"
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.layer: (anyBlurPanelOpen && shellBlurActive) || (fsTransitionProg > 0 && contentItem.Config.general.showOverFullscreen) || (hasSpecialWorkspace && hasFullscreenOnNormalWs) ? WlrLayer.Overlay : WlrLayer.Top
+    WlrLayershell.layer: (fsTransitionProg > 0 && contentItem.Config.general.showOverFullscreen) || (hasSpecialWorkspace && hasFullscreenOnNormalWs) ? WlrLayer.Overlay : WlrLayer.Top
     WlrLayershell.keyboardFocus: screenState.launcher || screenState.session || screenState.clipboard ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     mask: (isTransitioning || screenState.launcher || screenState.session || screenState.dashboard || screenState.clipboard) ? null : (hasFullscreen ? emptyRegion : regions)
@@ -499,124 +499,110 @@ StyledWindow {
     }
 
     readonly property bool shellBlurActive: Compositor.layer_blur_enabled
-    readonly property bool anyBlurPanelOpen: (root.screenState.dashboard && panels.dashboard.offsetScale <= 0.001)
-        || (root.screenState.launcher && panels.launcher.offsetScale <= 0.001)
-        || (root.screenState.sidebar && panels.sidebar.offsetScale <= 0.001)
-        || (root.screenState.clipboard && panels.clipboard.offsetScale <= 0.001)
-        || (root.screenState.session && panels.session.offsetScale <= 0.001)
+    readonly property bool anyBlurPanelOpen: (root.screenState.dashboard && panels.dashboard.offsetScale < 0.99)
+        || (root.screenState.launcher && panels.launcher.offsetScale < 0.99)
+        || (root.screenState.sidebar && panels.sidebar.offsetScale < 0.99)
+        || (root.screenState.clipboard && panels.clipboard.offsetScale < 0.99)
+        || (root.screenState.session && panels.session.offsetScale < 0.99)
         || panels.popouts.hasCurrent
-        || (root.screenState.utilities && panels.utilities.offsetScale <= 0.001)
-        || (root.screenState.osd || (panels.osd && panels.osd.offsetScale <= 0.001))
+        || (root.screenState.utilities && panels.utilities.offsetScale < 0.99)
+        || (root.screenState.osd || (panels.osd && panels.osd.offsetScale < 0.99))
         || panels.notifications.visible
 
-    // Dedicated unmapped-at-idle blur backdrop window behind ContentWindow (Option 2A).
-    // Only mapped when shellBlurActive && anyBlurPanelOpen, preserving 144Hz at idle even with xray=false.
-    Loader {
-        active: root.shellBlurActive && root.anyBlurPanelOpen
+    // Permanently bind blurRegionRef with a 1x1 anchor so Quickshell never unsets
+    // the Wayland blur region with nullptr. When no panel is open, all visual subregions
+    // evaluate to 0 width/height, preventing continuous full-height bar blur overhead at 144Hz.
+    BackgroundEffect.blurRegion: blurRegionRef
 
-        sourceComponent: PanelWindow {
-            id: blurWin
+    Region {
+        id: blurRegionRef
 
-            screen: root.screen
-            visible: true
-            color: "transparent"
-            surfaceFormat.opaque: false
+        // Keep a minimal 1x1 anchor at (0,0) so Quickshell never sends set_blur_region(nullptr),
+        // which causes Niri to fall back to fullscreen surface blur.
+        Region {
+            x: 0
+            y: 0
+            width: 1
+            height: 1
+        }
 
-            WlrLayershell.namespace: "nilastia-drawers-blur"
-            WlrLayershell.layer: WlrLayer.Top
-            WlrLayershell.exclusionMode: ExclusionMode.Ignore
-            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        Region {
+            x: 0
+            y: 0
+            width: shellBlurActive && Config.appearance.transparency.enabled && anyBlurPanelOpen && (bar.implicitWidth > root.borderThickness) ? bar.implicitWidth : 0
+            height: shellBlurActive && Config.appearance.transparency.enabled && anyBlurPanelOpen ? root.height : 0
+        }
 
-            anchors.top: true
-            anchors.bottom: true
-            anchors.left: true
-            anchors.right: true
+        Region {
+            x: dashBg.x
+            y: 0
+            width: shellBlurActive && root.screenState.dashboard && panels.dashboard.offsetScale < 0.99 ? dashBg.width : 0
+            height: shellBlurActive && root.screenState.dashboard && panels.dashboard.offsetScale < 0.99 ? dashBg.height : 0
+            radius: dashBg.radius
+        }
 
-            mask: Region {}
-            BackgroundEffect.blurRegion: blurRegionRef
+        Region {
+            x: launcherBg.x
+            y: launcherBg.y
+            width: shellBlurActive && root.screenState.launcher && panels.launcher.offsetScale < 0.99 ? launcherBg.width : 0
+            height: shellBlurActive && root.screenState.launcher && panels.launcher.offsetScale < 0.99 ? launcherBg.height : 0
+            radius: launcherBg.radius
+        }
 
-            Region {
-                id: blurRegionRef
+        Region {
+            x: sidebarBg.x
+            y: sidebarBg.y
+            width: shellBlurActive && root.screenState.sidebar && panels.sidebar.offsetScale < 0.99 ? sidebarBg.width : 0
+            height: shellBlurActive && root.screenState.sidebar && panels.sidebar.offsetScale < 0.99 ? sidebarBg.height : 0
+            radius: sidebarBg.radius
+        }
 
-                Region {
-                    x: 0
-                    y: 0
-                    width: Config.appearance.transparency.enabled && (bar.implicitWidth > root.borderThickness) ? bar.implicitWidth : 0
-                    height: Config.appearance.transparency.enabled ? root.height : 0
-                }
+        Region {
+            x: clipboardBg.x
+            y: clipboardBg.y
+            width: shellBlurActive && root.screenState.clipboard && panels.clipboard.offsetScale < 0.99 ? clipboardBg.width : 0
+            height: shellBlurActive && root.screenState.clipboard && panels.clipboard.offsetScale < 0.99 ? clipboardBg.height : 0
+            radius: clipboardBg.radius
+        }
 
-                Region {
-                    x: dashBg.x
-                    y: 0
-                    width: root.screenState.dashboard && panels.dashboard.offsetScale <= 0.001 ? dashBg.width : 0
-                    height: root.screenState.dashboard && panels.dashboard.offsetScale <= 0.001 ? dashBg.height : 0
-                    radius: dashBg.radius
-                }
+        Region {
+            x: sessionBg.x
+            y: sessionBg.y
+            width: shellBlurActive && root.screenState.session && panels.session.offsetScale < 0.99 ? sessionBg.width : 0
+            height: shellBlurActive && root.screenState.session && panels.session.offsetScale < 0.99 ? sessionBg.height : 0
+            radius: sessionBg.radius
+        }
 
-                Region {
-                    x: launcherBg.x
-                    y: launcherBg.y
-                    width: root.screenState.launcher && panels.launcher.offsetScale <= 0.001 ? launcherBg.width : 0
-                    height: root.screenState.launcher && panels.launcher.offsetScale <= 0.001 ? launcherBg.height : 0
-                    radius: launcherBg.radius
-                }
+        Region {
+            x: popoutBg.x
+            y: popoutBg.y
+            width: shellBlurActive && panels.popouts.hasCurrent ? popoutBg.width : 0
+            height: shellBlurActive && panels.popouts.hasCurrent ? popoutBg.height : 0
+            radius: popoutBg.radius
+        }
 
-                Region {
-                    x: sidebarBg.x
-                    y: sidebarBg.y
-                    width: root.screenState.sidebar && panels.sidebar.offsetScale <= 0.001 ? sidebarBg.width : 0
-                    height: root.screenState.sidebar && panels.sidebar.offsetScale <= 0.001 ? sidebarBg.height : 0
-                    radius: sidebarBg.radius
-                }
+        Region {
+            x: utilsBg.x
+            y: utilsBg.y
+            width: shellBlurActive && root.screenState.utilities && panels.utilities.offsetScale < 0.99 ? utilsBg.width : 0
+            height: shellBlurActive && root.screenState.utilities && panels.utilities.offsetScale < 0.99 ? utilsBg.height : 0
+            radius: utilsBg.radius
+        }
 
-                Region {
-                    x: clipboardBg.x
-                    y: clipboardBg.y
-                    width: root.screenState.clipboard && panels.clipboard.offsetScale <= 0.001 ? clipboardBg.width : 0
-                    height: root.screenState.clipboard && panels.clipboard.offsetScale <= 0.001 ? clipboardBg.height : 0
-                    radius: clipboardBg.radius
-                }
+        Region {
+            x: osdBg.x
+            y: osdBg.y
+            width: shellBlurActive && (root.screenState.osd || (panels.osd && panels.osd.offsetScale < 0.99)) ? osdBg.width : 0
+            height: shellBlurActive && (root.screenState.osd || (panels.osd && panels.osd.offsetScale < 0.99)) ? osdBg.height : 0
+            radius: osdBg.radius
+        }
 
-                Region {
-                    x: sessionBg.x
-                    y: sessionBg.y
-                    width: root.screenState.session && panels.session.offsetScale <= 0.001 ? sessionBg.width : 0
-                    height: root.screenState.session && panels.session.offsetScale <= 0.001 ? sessionBg.height : 0
-                    radius: sessionBg.radius
-                }
-
-                Region {
-                    x: popoutBg.x
-                    y: popoutBg.y
-                    width: panels.popouts.hasCurrent ? popoutBg.width : 0
-                    height: panels.popouts.hasCurrent ? popoutBg.height : 0
-                    radius: popoutBg.radius
-                }
-
-                Region {
-                    x: utilsBg.x
-                    y: utilsBg.y
-                    width: root.screenState.utilities && panels.utilities.offsetScale <= 0.001 ? utilsBg.width : 0
-                    height: root.screenState.utilities && panels.utilities.offsetScale <= 0.001 ? utilsBg.height : 0
-                    radius: utilsBg.radius
-                }
-
-                Region {
-                    x: osdBg.x
-                    y: osdBg.y
-                    width: root.screenState.osd || (panels.osd && panels.osd.offsetScale <= 0.001) ? osdBg.width : 0
-                    height: root.screenState.osd || (panels.osd && panels.osd.offsetScale <= 0.001) ? osdBg.height : 0
-                    radius: osdBg.radius
-                }
-
-                Region {
-                    x: notifsBg.x
-                    y: notifsBg.y
-                    width: panels.notifications.visible ? notifsBg.width : 0
-                    height: panels.notifications.visible ? notifsBg.height : 0
-                    radius: notifsBg.radius
-                }
-            }
+        Region {
+            x: notifsBg.x
+            y: notifsBg.y
+            width: shellBlurActive && panels.notifications.visible ? notifsBg.width : 0
+            height: shellBlurActive && panels.notifications.visible ? notifsBg.height : 0
+            radius: notifsBg.radius
         }
     }
 }
