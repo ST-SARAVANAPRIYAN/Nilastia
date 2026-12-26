@@ -44,7 +44,7 @@ layer-rule {
 }
 
 layer-rule {
-    match namespace="nilastia-drawers"
+    match namespace="nilastia-drawers-blur"
     background-effect {
         blur true
         xray true

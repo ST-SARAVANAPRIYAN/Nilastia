@@ -482,7 +482,7 @@ QString setLayerRuleBlur(const QString& content, bool enabled, qreal noise, qrea
                                QStringLiteral("    }\n") +
                                QStringLiteral("}\n\n") +
                                QStringLiteral("layer-rule {\n") +
-                               QStringLiteral("    match namespace=\"nilastia-drawers\"\n") +
+                               QStringLiteral("    match namespace=\"nilastia-drawers-blur\"\n") +
                                QStringLiteral("    background-effect {\n") +
                                QStringLiteral("        blur false\n") +
                                QStringLiteral("    }\n") +
@@ -501,7 +501,7 @@ QString setLayerRuleBlur(const QString& content, bool enabled, qreal noise, qrea
                        QStringLiteral("    }\n") +
                        QStringLiteral("}\n\n") +
                        QStringLiteral("layer-rule {\n") +
-                       QStringLiteral("    match namespace=\"nilastia-drawers\"\n") +
+                       QStringLiteral("    match namespace=\"nilastia-drawers-blur\"\n") +
                        QStringLiteral("    background-effect {\n") +
                        QStringLiteral("        blur true\n") +
                        QStringLiteral("        xray ") + xrayStr + QStringLiteral("\n") +
