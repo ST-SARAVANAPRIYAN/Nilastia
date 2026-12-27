@@ -15,8 +15,14 @@ StyledListView {
 
     required property SearchBar search
     required property ScreenState screenState
+    property string searchFilter: "all"
 
     property string displayText
+
+    onSearchFilterChanged: {
+        if (visible && screenState.launcher)
+            filterBlurAnim.restart();
+    }
 
     onDisplayTextChanged: {
         if (visible && screenState.launcher)
@@ -44,7 +50,7 @@ StyledListView {
     function stateForText(text: string): string {
         const prefix = GlobalConfig.launcher.actionPrefix;
         if (text.startsWith(prefix)) {
-            for (const action of ["calc", "scheme", "variant"])
+            for (const action of ["calc", "scheme", "variant", "settings"])
                 if (text.startsWith(`${prefix}${action} `) || text === `${prefix}${action}`)
                     return action;
 
@@ -64,8 +70,32 @@ StyledListView {
             return Schemes.query(text);
         case "variant":
             return M3Variants.query(text);
-        default:
-            return Apps.search(text);
+        case "settings":
+            return SettingsSearch.query(text, 0);
+        default: {
+            if (root.searchFilter === "apps")
+                return Apps.search(text);
+            if (root.searchFilter === "settings")
+                return SettingsSearch.query(text, 0);
+            if (root.searchFilter === "actions")
+                return Actions.query(text);
+            const appRes = Apps.search(text);
+            const q = text.trim();
+            if (q.length < 2)
+                return appRes;
+            const actionRes = Actions.query(q);
+            const settingRes = SettingsSearch.query(q, 5);
+            if (actionRes.length === 0 && settingRes.length === 0)
+                return appRes;
+            const merged = [];
+            for (let i = 0; i < appRes.length; i++)
+                merged.push(appRes[i]);
+            for (let k = 0; k < Math.min(4, actionRes.length); k++)
+                merged.push(actionRes[k]);
+            for (let j = 0; j < settingRes.length; j++)
+                merged.push(settingRes[j]);
+            return merged;
+        }
         }
     }
 
@@ -140,6 +170,13 @@ StyledListView {
 
             PropertyChanges {
                 root.delegate: variantItem
+            }
+        },
+        State {
+            name: "settings"
+
+            PropertyChanges {
+                root.delegate: settingItem
             }
         }
     ]
@@ -265,7 +302,55 @@ StyledListView {
     Component {
         id: appItem
 
-        AppItem {
+        Loader {
+            id: mixedLoader
+
+            required property var modelData
+            required property int index
+
+            readonly property bool isSettingItem: modelData?.isSetting === true
+            readonly property bool isActionItem: modelData?.isAction === true
+
+            width: root.width
+            height: Tokens.sizes.launcher.itemHeight
+            sourceComponent: isSettingItem ? settingDelegate : (isActionItem ? actionDelegate : appDelegate)
+
+            Component {
+                id: appDelegate
+
+                AppItem {
+                    anchors.fill: parent
+                    modelData: mixedLoader.modelData
+                    screenState: root.screenState
+                }
+            }
+
+            Component {
+                id: actionDelegate
+
+                ActionItem {
+                    anchors.fill: parent
+                    modelData: mixedLoader.modelData
+                    list: root
+                }
+            }
+
+            Component {
+                id: settingDelegate
+
+                SettingItem {
+                    anchors.fill: parent
+                    modelData: mixedLoader.modelData
+                    screenState: root.screenState
+                }
+            }
+        }
+    }
+
+    Component {
+        id: settingItem
+
+        SettingItem {
             screenState: root.screenState
         }
     }

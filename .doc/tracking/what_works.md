@@ -4,6 +4,14 @@ This document lists all system features that are confirmed working, along with t
 
 ---
 
+## 🔍 Launcher Unified Search & Nexus Updates/Plugins
+
+### What Works
+*   **Launcher Unified Search & Filters (`modules/launcher/`):** Normal launcher search merges Apps, Actions (`>calc`, `>scheme`, `>wallpaper`, `>variant`, `>settings`, `Random`, `Light`, `Dark`), and Nexus Settings (`SettingsSearch.qml` + `PageRegistry.qml`) with `All` / `Apps` / `Settings` / `Actions` filter chips, plus `>settings ` prefix support and direct Nexus deep-linking (`WindowFactory.qml`).
+*   **Nexus Updates & Plugins Pages (`modules/nexus/pages/`, `services/Updates.qml`):** Immediate startup repository discovery (`discoverRepo()`), `Updates` & `Plugins` search indexing in `PageRegistry.qml`, normalized `slideProgress` on `PluginsPage.qml` `detailOverlay`, and Material 3 `LoadingIndicator` animations during refresh, install/update, and documentation loading.
+
+---
+
 ## 🎨 Material You & Schemes Applying
 
 ### What Works

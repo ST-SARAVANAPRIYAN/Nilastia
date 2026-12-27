@@ -69,6 +69,12 @@ class LauncherConfig : public ConfigObject {
                 { u"command"_s, QStringList{ u"autocomplete"_s, u"variant"_s } },
             }),
             vmap({
+                { u"name"_s, u"Settings"_s },
+                { u"icon"_s, u"settings"_s },
+                { u"description"_s, u"Search and jump to Nexus settings"_s },
+                { u"command"_s, QStringList{ u"autocomplete"_s, u"settings"_s } },
+            }),
+            vmap({
                 { u"name"_s, u"Random"_s },
                 { u"icon"_s, u"casino"_s },
                 { u"description"_s, u"Switch to a random wallpaper"_s },

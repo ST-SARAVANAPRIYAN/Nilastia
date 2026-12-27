@@ -170,6 +170,11 @@ QtObject {
         { title: qsTr("Bluetooth devices"), path: qsTr("Connected devices"), icon: "bluetooth", pageIdx: 3, subPageIdx: 0, target: "Bluetooth", keywords: ["bluetooth", "pair", "headphones", "device"] },
         { title: qsTr("Volume & audio devices"), path: qsTr("Audio"), icon: "volume_up", pageIdx: 4, subPageIdx: 0, target: "Output", keywords: ["volume", "audio", "speaker", "microphone", "mic", "mute", "pipewire"] },
 
+        // Updates & Plugins (pageIdx: 5, 6)
+        { title: qsTr("Check for updates & changelog"), path: qsTr("Updates"), icon: "system_update", pageIdx: 5, subPageIdx: 0, target: "Check Now", keywords: ["updates", "check", "install update", "rebuild", "changelog", "github", "commit", "version"] },
+        { title: qsTr("Automatic update checks & notifications"), path: qsTr("Updates › Update Preferences"), icon: "update", pageIdx: 5, subPageIdx: 0, target: "Automatic update checks", keywords: ["auto update", "polling", "poll interval", "update notifications", "background update"] },
+        { title: qsTr("Installed & store plugins"), path: qsTr("Plugins"), icon: "extension", pageIdx: 6, subPageIdx: 0, target: "Installed plugins", keywords: ["plugins", "install", "uninstall", "update plugin", "circle to search", "yoink", "charging ripple", "bluewire", "ime", "f1"] },
+
         // Compositor (pageIdx: 7)
         { title: qsTr("Layout & Tiling"), path: qsTr("Compositor › Layout & Tiling"), icon: "grid_view", pageIdx: 7, subPageIdx: 1, target: "gaps", keywords: ["gaps", "inner", "outer", "tiling", "center", "column", "struts"] },
         { title: qsTr("Cutout border thickness & radius"), path: qsTr("Compositor › Borders & Focus Ring"), icon: "border_outer", pageIdx: 7, subPageIdx: 2, target: "Cutout border thickness", keywords: ["cutout", "border", "thickness", "corner", "radius", "rounding", "metaball", "smoothing"] },

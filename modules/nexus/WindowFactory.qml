@@ -24,8 +24,18 @@ Singleton {
         FloatingWindow {
             id: win
 
+            property int initialPageIdx: 0
+            property int initialSubPageIdx: 0
+            property string initialScrollTarget: ""
+
             color: Colours.palette.m3surface
             surfaceFormat.opaque: false
+
+            Component.onCompleted: {
+                if (initialPageIdx !== 0 || initialSubPageIdx > 0 || initialScrollTarget !== "") {
+                    Qt.callLater(() => nexus.nState.navigateTo(win.initialPageIdx, win.initialSubPageIdx, win.initialScrollTarget));
+                }
+            }
 
             onVisibleChanged: {
                 if (!visible)

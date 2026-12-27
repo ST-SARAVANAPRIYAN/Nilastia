@@ -8,6 +8,7 @@ import Nilastia.Config
 import qs.components
 import qs.components.controls
 import qs.services
+import qs.utils
 import qs.modules.nexus.common
 
 PageBase {
@@ -50,6 +51,9 @@ PageBase {
         if (visible) {
             root.nowTick = Date.now();
             dotsStateFile.reload();
+            if (!Updates.repoDir) {
+                Updates.discoverRepo();
+            }
             if (!Updates.checking && !Updates.updating && Updates.lastCheckedMs === 0) {
                 Updates.checkForUpdates();
             }
@@ -125,7 +129,7 @@ PageBase {
                             color: heroCard.isError
                                 ? Colours.palette.m3onError
                                 : (Updates.updateAvailable ? Colours.palette.m3onPrimary : Colours.palette.m3onSecondaryContainer)
-                            fontStyle: Tokens.font.icon.normal
+                            fontStyle: Tokens.font.icon.medium
 
                             RotationAnimation on rotation {
                                 from: 0
@@ -271,8 +275,7 @@ PageBase {
                             id: logText
                             width: parent.width
                             text: Updates.updateLogs.join("\n")
-                            font.family: Tokens.font.mono.family
-                            font.pointSize: Tokens.font.body.small.pointSize
+                            font: Tokens.font.mono.small
                             color: Colours.palette.m3onSurfaceVariant
                             wrapMode: Text.WrapAnywhere
                         }
@@ -325,8 +328,7 @@ PageBase {
                             id: hashLbl
                             anchors.centerIn: parent
                             text: commitCard.modelData.hash
-                            font.family: Tokens.font.mono.family
-                            font.pointSize: Tokens.font.label.small.pointSize
+                            font: Tokens.font.mono.small
                             color: Colours.palette.m3onPrimaryContainer
                         }
                     }
@@ -406,8 +408,7 @@ PageBase {
                             id: rHashLbl
                             anchors.centerIn: parent
                             text: recentCard.modelData.hash
-                            font.family: Tokens.font.mono.family
-                            font.pointSize: Tokens.font.label.small.pointSize
+                            font: Tokens.font.mono.small
                             color: Colours.palette.m3onSecondaryContainer
                         }
                     }

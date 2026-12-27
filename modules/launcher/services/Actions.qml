@@ -12,7 +12,8 @@ Searcher {
     id: root
 
     function transformSearch(search: string): string {
-        return search.slice(GlobalConfig.launcher.actionPrefix.length);
+        const prefix = GlobalConfig.launcher.actionPrefix;
+        return search.startsWith(prefix) ? search.slice(prefix.length) : search;
     }
 
     list: variants.instances
@@ -28,6 +29,7 @@ Searcher {
 
     component Action: QtObject {
         required property var modelData
+        readonly property bool isAction: true
         readonly property string name: modelData.name ?? qsTr("Unnamed")
         readonly property string desc: modelData.description ?? qsTr("No description")
         readonly property string icon: modelData.icon ?? "help_outline"

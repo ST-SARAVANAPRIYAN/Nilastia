@@ -17,6 +17,7 @@ Item {
     required property SearchBar search
     required property int padding
     required property int rounding
+    property string searchFilter: "all"
 
     readonly property bool showWallpapers: search.text.startsWith(`${GlobalConfig.launcher.actionPrefix}wallpaper `)
     readonly property var currentList: showWallpapers ? wallpaperList.item : appList.item // Can be either ListView or PathView, so can't type properly
@@ -86,6 +87,7 @@ Item {
 
             search: root.search
             screenState: root.screenState
+            searchFilter: root.searchFilter
         }
     }
 

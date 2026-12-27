@@ -15,7 +15,9 @@ This file tracks the active state of all Nilastia sub-projects and features to k
 | **Kitty Config Generation** | `cli/src/nilastia/utils/` | 🟢 Working | Appends kitty material configurations dynamically. |
 | **VSCode Config Generation** | `cli/src/nilastia/utils/` | 🟢 Working | Generates VSCode dynamic colors without losing config. |
 | **Chromium Theme Integration**| `cli/src/nilastia/utils/` | 🟢 Working | Automates chrome/brave profile GTK system themes. |
-| **Plugins Auto-UI Settings** | `modules/nexus/pages/` | 🟢 Working | Generates native QML settings controls dynamically from schemas. |
+| **Plugins Auto-UI Settings** | `modules/nexus/pages/` | 🟢 Working | Generates native QML settings controls dynamically from schemas; Material 3 `LoadingIndicator` on refresh/install/update. |
+| **Updates Page & Polling** | `modules/nexus/pages/UpdatesPage.qml` | 🟢 Working | Live git polling, changelog, GitHub compare/commit links, and immediate startup repo discovery. |
+| **Launcher Unified Search** | `modules/launcher/` | 🟢 Working | Searches Apps, Actions, and Nexus Settings with `All`/`Apps`/`Settings`/`Actions` filters and `>settings ` prefix. |
 | **Dynamic Plugin Keybindings**| `plugin/src/Nilastia/Plugins/` | Working | Automatic compositor keybind injection/purge via `75-plugin-binds.kdl`. |
 | **SDDM Custom Theme** | N/A | 🔴 Dropped | Reverted completely back to commit `f8fbae51` per user request. |
 

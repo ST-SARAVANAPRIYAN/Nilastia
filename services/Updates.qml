@@ -20,6 +20,7 @@ Singleton {
     readonly property bool updateAvailable: behindCount > 0
     property bool checking: false
     property bool updating: false
+    property bool _pendingFetch: false
     property string statusMessage: qsTr("Ready to check for updates")
     property string errorMessage: ""
     property var pendingCommits: []
@@ -77,6 +78,11 @@ Singleton {
         Quickshell.execDetached(["xdg-open", url]);
     }
 
+    function discoverRepo(): void {
+        if (!discoverProc.running && !repoDir)
+            discoverProc.running = true;
+    }
+
     function checkForUpdates(): void {
         if (checking || updating)
             return;
@@ -84,11 +90,15 @@ Singleton {
         errorMessage = "";
         statusMessage = qsTr("Checking for updates...");
         if (!repoDir) {
-            discoverProc.running = true;
+            _pendingFetch = true;
+            if (!discoverProc.running)
+                discoverProc.running = true;
         } else {
             fetchProc.running = true;
         }
     }
+
+    Component.onCompleted: discoverRepo()
 
     function runUpdate(): void {
         if (updating || checking)
@@ -196,8 +206,14 @@ Singleton {
             }
         }
         onExited: code => {
+            const shouldFetch = root._pendingFetch;
+            root._pendingFetch = false;
             if (code === 0 && root.repoDir) {
-                fetchProc.running = true;
+                if (shouldFetch) {
+                    fetchProc.running = true;
+                } else {
+                    root.checking = false;
+                }
             } else {
                 root.checking = false;
                 root.errorMessage = qsTr("Could not locate local Nilastia git repository.");

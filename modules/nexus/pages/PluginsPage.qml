@@ -26,6 +26,8 @@ PageBase {
     property bool showDetails: false
     property string selectedPluginReadme: ""
     property bool fetchingReadme: false
+    property int pendingManifestCount: 0
+    readonly property bool isRefreshing: pendingManifestCount > 0
     property bool initialized: false
     property var activeManifestXhrs: []
     property var readmeXhr: null
@@ -198,6 +200,7 @@ PageBase {
             if (oldXhr) oldXhr.abort();
         }
         root.activeManifestXhrs = [];
+        root.pendingManifestCount = 0;
 
         let list = root.defaultPlugins.map(p => Object.assign({}, p));
         root.storePlugins = list;
@@ -209,21 +212,26 @@ PageBase {
             let rawManifest = repoUrl.replace("github.com", "raw.githubusercontent.com").replace(/\.git$/, "") + "/main/manifest.json?t=" + ts;
             let xhr = new XMLHttpRequest();
             root.activeManifestXhrs.push(xhr);
+            root.pendingManifestCount++;
             xhr.open("GET", rawManifest);
             xhr.timeout = 4000;
             xhr.onreadystatechange = function() {
-                if (xhr.readyState === XMLHttpRequest.DONE && xhr.status === 200) {
-                    try {
-                        let m = JSON.parse(xhr.responseText);
-                        let updated = root.storePlugins.slice();
-                        let entry = Object.assign({}, updated[idx]);
-                        if (m.version) entry.version = m.version;
-                        if (m.description) entry.description = m.description;
-                        if (m.tags && Array.isArray(m.tags)) entry.tags = m.tags;
-                        updated[idx] = entry;
-                        root.storePlugins = updated;
-                    } catch (e) {
-                        console.warn("Failed to parse remote manifest for", repoUrl, e);
+                if (xhr.readyState === XMLHttpRequest.DONE) {
+                    if (root.pendingManifestCount > 0)
+                        root.pendingManifestCount--;
+                    if (xhr.status === 200) {
+                        try {
+                            let m = JSON.parse(xhr.responseText);
+                            let updated = root.storePlugins.slice();
+                            let entry = Object.assign({}, updated[idx]);
+                            if (m.version) entry.version = m.version;
+                            if (m.description) entry.description = m.description;
+                            if (m.tags && Array.isArray(m.tags)) entry.tags = m.tags;
+                            updated[idx] = entry;
+                            root.storePlugins = updated;
+                        } catch (e) {
+                            console.warn("Failed to parse remote manifest for", repoUrl, e);
+                        }
                     }
                 }
             };
@@ -311,18 +319,33 @@ PageBase {
                 placeholderText: qsTr("Search available and installed plugins...")
             }
 
-            IconButton {
-                icon: "refresh"
-                type: IconButton.Tonal
-                isRound: true
-                inactiveColour: Colours.tPalette.m3surfaceContainerHigh
-                inactiveOnColour: Colours.palette.m3onSurfaceVariant
-                onClicked: {
-                    root.fetchStorePlugins();
-                    Plugins.reload();
-                    if (typeof Toaster !== "undefined" && Toaster) {
-                        Toaster.toast(qsTr("Refreshing"), qsTr("Rescanning local plugins and fetching online registry..."), "sync");
+            Item {
+                implicitWidth: refreshBtn.implicitWidth
+                implicitHeight: refreshBtn.implicitHeight
+
+                IconButton {
+                    id: refreshBtn
+                    anchors.centerIn: parent
+                    icon: "refresh"
+                    type: IconButton.Tonal
+                    isRound: true
+                    inactiveColour: Colours.tPalette.m3surfaceContainerHigh
+                    inactiveOnColour: Colours.palette.m3onSurfaceVariant
+                    visible: !root.isRefreshing
+                    onClicked: {
+                        root.fetchStorePlugins();
+                        Plugins.reload();
+                        if (typeof Toaster !== "undefined" && Toaster) {
+                            Toaster.toast(qsTr("Refreshing"), qsTr("Rescanning local plugins and fetching online registry..."), "sync");
+                        }
                     }
+                }
+
+                LoadingIndicator {
+                    anchors.centerIn: parent
+                    implicitSize: Math.min(refreshBtn.implicitWidth, refreshBtn.implicitHeight)
+                    animated: root.isRefreshing
+                    visible: root.isRefreshing
                 }
             }
         }
@@ -367,22 +390,22 @@ PageBase {
                 return root.findRemotePlugin(root.selectedPlugin);
             }
             
-            // Slide animation from the right
-            x: (root.showDetails && root.selectedPlugin !== null && parent) ? 0 : (parent ? parent.width : 0)
-            y: 0
-            width: parent ? parent.width : 0
-            height: parent ? parent.height : 0
-            visible: x < (parent ? parent.width : 1)
-            
-            color: Colours.palette.m3surface
-            
-            Behavior on x {
-                enabled: root.initialized
+            // Slide animation from the right (normalized so layout/resizes never trigger a false slide)
+            property real slideProgress: (root.showDetails && root.selectedPlugin !== null) ? 1.0 : 0.0
+            Behavior on slideProgress {
                 NumberAnimation {
                     duration: 300
                     easing.type: Easing.OutCubic
                 }
             }
+
+            x: parent ? parent.width * (1.0 - slideProgress) : 0
+            y: 0
+            width: parent ? parent.width : 0
+            height: parent ? parent.height : 0
+            visible: slideProgress > 0.001
+
+            color: Colours.palette.m3surface
 
             Component.onCompleted: {
                 if (root.parent) {
@@ -805,9 +828,10 @@ PageBase {
                             color: Colours.palette.m3onSurface
                         }
 
-                        ProgressBar {
-                            Layout.fillWidth: true
-                            indeterminate: true
+                        LoadingIndicator {
+                            Layout.alignment: Qt.AlignHCenter
+                            implicitSize: 32
+                            animated: root.fetchingReadme
                             visible: root.fetchingReadme
                         }
 
@@ -909,19 +933,29 @@ PageBase {
                             }
                         }
 
+                        LoadingIndicator {
+                            Layout.alignment: Qt.AlignVCenter
+                            implicitSize: 28
+                            animated: detailInstallBtn.isThisInstalling
+                            visible: detailInstallBtn.isThisInstalling
+                        }
+
                         TextButton {
+                            id: detailInstallBtn
                             readonly property var localInfo: detailOverlay.localInfo
                             readonly property var remoteInfo: detailOverlay.remoteInfo
                             readonly property bool isInstalled: localInfo !== null && localInfo !== undefined
                             readonly property bool updateAvailable: remoteInfo && localInfo && root.isNewerVersion(remoteInfo.version, localInfo.version)
+                            readonly property string installId: remoteInfo ? remoteInfo.id : (localInfo ? localInfo.id : "")
+                            readonly property bool isThisInstalling: root.installingPluginId !== "" && root.installingPluginId === installId
 
                             isRound: true
                             shapeMorph: true
+                            disabled: root.installingPluginId !== ""
                             type: updateAvailable ? TextButton.Filled : (isInstalled ? TextButton.Tonal : TextButton.Filled)
                             
                             text: {
-                                let installId = remoteInfo ? remoteInfo.id : (localInfo ? localInfo.id : "");
-                                if (root.installingPluginId === installId && root.installingPluginId !== "") return qsTr("Installing...");
+                                if (isThisInstalling) return updateAvailable ? qsTr("Updating...") : qsTr("Installing...");
                                 if (updateAvailable) return qsTr("Update (v%1)").arg(remoteInfo.version);
                                 if (isInstalled) return qsTr("Uninstall");
                                 return qsTr("Install");
@@ -1166,11 +1200,19 @@ PageBase {
                 Layout.fillWidth: true
                 spacing: Tokens.spacing.extraSmall
 
+                LoadingIndicator {
+                    Layout.alignment: Qt.AlignVCenter
+                    implicitSize: 28
+                    animated: plugin.isInstalling
+                    visible: plugin.isInstalling
+                }
+
                 TextButton {
                     isRound: true
                     shapeMorph: true
                     fillWidth: true
-                    text: plugin.isInstalling ? qsTr("Installing...") : (plugin.updateAvailable ? qsTr("Update Available") : (plugin.isInstalled ? qsTr("Manage") : qsTr("Details")))
+                    disabled: plugin.isInstalling
+                    text: plugin.isInstalling ? (plugin.updateAvailable ? qsTr("Updating...") : qsTr("Installing...")) : (plugin.updateAvailable ? qsTr("Update Available") : (plugin.isInstalled ? qsTr("Manage") : qsTr("Details")))
                     font: Tokens.font.body.builders.small.width(110).build()
                     onClicked: {
                         root.selectedPlugin = plugin.modelData;
