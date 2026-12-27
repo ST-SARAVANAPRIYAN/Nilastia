@@ -217,6 +217,17 @@ VerticalFadeFlickable {
                             grade: 25
                             fill: item.modelData.page.noFill ? 0 : 1
                         }
+
+                        StyledRect {
+                            visible: item.modelData.page.icon === "update" && Updates.updateAvailable
+                            width: 9
+                            height: 9
+                            radius: Tokens.rounding.full
+                            color: Colours.palette.m3error
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.margins: -1
+                        }
                     }
 
                     ColumnLayout {
