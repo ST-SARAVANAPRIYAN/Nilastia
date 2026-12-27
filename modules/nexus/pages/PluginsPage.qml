@@ -27,8 +27,9 @@ PageBase {
     property string selectedPluginReadme: ""
     property bool fetchingReadme: false
     property bool initialized: false
-    property var storeXhr: null
+    property var activeManifestXhrs: []
     property var readmeXhr: null
+    property string readmeFallbackRepo: ""
     readonly property var browsePlugins: {
         // Explicitly reference properties to establish QML bindings for reactivity
         let _unused1 = Plugins.plugins;
@@ -135,185 +136,115 @@ PageBase {
         }
         return list;
     }
-    function useFallbackPlugins() {
-        console.log("DEBUG: using fallback store plugins list");
-        root.storePlugins = [
-            {
-                "id": "saravana/yoinkscreencapture",
-                "name": "YoinkScreenCapture",
-                "author": "saravana",
-                "description": "Intelligent screenshot overlay plugin using Yoink CV daemon.",
-                "repo": "https://github.com/ST-SARAVANAPRIYAN/nilastia-yoink-plugin",
-                "tags": ["utility", "screenshot", "system"],
-                "version": "1.1.0"
-            },
-            {
-                "id": "saravana/fluidchargingripple",
-                "name": "FluidChargingRipple",
-                "author": "saravana",
-                "description": "Premium AOSP-inspired fluid charging ripple animation overlay.",
-                "repo": "https://github.com/ST-SARAVANAPRIYAN/nilastia-fluid-charging-ripple",
-                "tags": ["utility", "charging", "animation", "ripple", "battery"],
-                "version": "1.0.0"
-            },
-            {
-                "id": "hari/f1weather",
-                "name": "F1 Schedule & Weather",
-                "author": "hari",
-                "description": "Formula 1 Grand Prix Schedule & Weather plugin that syncs weather forecasts with current race weekend tracks worldwide.",
-                "repo": "https://github.com/ihariganesh/nilastia-f1-weather-plugin",
-                "tags": ["f1", "weather", "dashboard", "formula1", "motorsports"],
-                "version": "1.0.0"
-            },
-            {
-                "id": "saravana/circletosearch",
-                "name": "CircleToSearch",
-                "author": "saravana",
-                "description": "Android-style Circle to Search & Google Lens with OCR, text selection, and live translation.",
-                "repo": "https://github.com/ST-SARAVANAPRIYAN/nilastia-circle-to-search",
-                "tags": ["lens", "search", "ocr", "translate", "circle-to-search"],
-                "version": "1.1.1"
-            },
-            {
-                "id": "saravana/bluewire",
-                "name": "BlueWire",
-                "author": "saravana",
-                "description": "Native Bluetooth Hands-Free call routing with low-latency audio loopback, floating HUD, and 3-way calling.",
-                "repo": "https://github.com/ST-SARAVANAPRIYAN/nilastia-bluewire",
-                "tags": ["bluetooth", "calls", "bluewire", "telephony", "audio", "phone"],
-                "version": "1.0.0"
-            },
-            {
-                "id": "saravana/imepanel",
-                "name": "IME Panel",
-                "author": "saravana",
-                "description": "Material 3 Japanese & multilingual IME candidate popup for fcitx5 with smooth animations, JMdict English glosses, and Mozc tuning.",
-                "repo": "https://github.com/ST-SARAVANAPRIYAN/nilastia-imepanel-plugin",
-                "tags": ["ime", "fcitx5", "mozc", "japanese", "input", "kimpanel"],
-                "version": "1.0.0"
-            }
-        ];
-        console.log("DEBUG: root.storePlugins count =", root.storePlugins.length);
-    }
+    readonly property var defaultPlugins: [
+        {
+            "id": "saravana/yoinkscreencapture",
+            "name": "YoinkScreenCapture",
+            "author": "saravana",
+            "description": "Intelligent screenshot overlay plugin using Yoink CV daemon.",
+            "repo": "https://github.com/ST-SARAVANAPRIYAN/nilastia-yoink-plugin",
+            "tags": ["utility", "screenshot", "system"],
+            "version": "1.1.0"
+        },
+        {
+            "id": "saravana/fluidchargingripple",
+            "name": "FluidChargingRipple",
+            "author": "saravana",
+            "description": "Premium AOSP-inspired fluid charging ripple animation overlay.",
+            "repo": "https://github.com/ST-SARAVANAPRIYAN/nilastia-fluid-charging-ripple",
+            "tags": ["utility", "charging", "animation", "ripple", "battery"],
+            "version": "1.0.0"
+        },
+        {
+            "id": "hari/f1weather",
+            "name": "F1 Schedule & Weather",
+            "author": "hari",
+            "description": "Formula 1 Grand Prix Schedule & Weather plugin that syncs weather forecasts with current race weekend tracks worldwide.",
+            "repo": "https://github.com/ihariganesh/nilastia-f1-weather-plugin",
+            "tags": ["f1", "weather", "dashboard", "formula1", "motorsports"],
+            "version": "1.0.0"
+        },
+        {
+            "id": "saravana/circletosearch",
+            "name": "CircleToSearch",
+            "author": "saravana",
+            "description": "Android-style Circle to Search & Google Lens with instant local launch and gesture search.",
+            "repo": "https://github.com/ST-SARAVANAPRIYAN/nilastia-circle-to-search",
+            "tags": ["lens", "search", "circle-to-search", "google-lens"],
+            "version": "1.1.2"
+        },
+        {
+            "id": "saravana/bluewire",
+            "name": "BlueWire",
+            "author": "saravana",
+            "description": "Native Bluetooth Hands-Free call routing with low-latency audio loopback, floating HUD, and 3-way calling.",
+            "repo": "https://github.com/ST-SARAVANAPRIYAN/nilastia-bluewire",
+            "tags": ["bluetooth", "calls", "bluewire", "telephony", "audio", "phone"],
+            "version": "1.0.0"
+        },
+        {
+            "id": "saravana/imepanel",
+            "name": "IME Panel",
+            "author": "saravana",
+            "description": "Material 3 Japanese & multilingual IME candidate popup for fcitx5 with smooth animations, JMdict English glosses, and Mozc tuning.",
+            "repo": "https://github.com/ST-SARAVANAPRIYAN/nilastia-imepanel-plugin",
+            "tags": ["ime", "fcitx5", "mozc", "japanese", "input", "kimpanel"],
+            "version": "1.0.0"
+        }
+    ]
 
     function fetchStorePlugins() {
-        console.log("DEBUG: fetchStorePlugins called");
-        if (root.storeXhr) {
-            root.storeXhr.abort();
+        for (let oldXhr of root.activeManifestXhrs) {
+            if (oldXhr) oldXhr.abort();
         }
-        let rootItem = root;
-        root.storeXhr = new XMLHttpRequest();
-        let xhr = root.storeXhr;
-        xhr.open("GET", "https://raw.githubusercontent.com/calestia-desktop/plugins-directory/main/plugins.json");
-        xhr.timeout = 2500; // 2.5 seconds timeout
-        
-        xhr.ontimeout = function() {
-            console.log("DEBUG: fetchStorePlugins timed out");
-            rootItem.useFallbackPlugins();
-            rootItem.storeXhr = null;
-        };
+        root.activeManifestXhrs = [];
 
-        xhr.onreadystatechange = function() {
-            console.log("DEBUG: xhr readyState =", xhr.readyState, "status =", xhr.status);
-            if (xhr.readyState === XMLHttpRequest.DONE) {
-                let success = false;
-                if (xhr.status === 200) {
+        let list = root.defaultPlugins.map(p => Object.assign({}, p));
+        root.storePlugins = list;
+
+        let ts = Date.now();
+        for (let idx = 0; idx < list.length; idx++) {
+            let repoUrl = list[idx].repo;
+            if (!repoUrl) continue;
+            let rawManifest = repoUrl.replace("github.com", "raw.githubusercontent.com").replace(/\.git$/, "") + "/main/manifest.json?t=" + ts;
+            let xhr = new XMLHttpRequest();
+            root.activeManifestXhrs.push(xhr);
+            xhr.open("GET", rawManifest);
+            xhr.timeout = 4000;
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState === XMLHttpRequest.DONE && xhr.status === 200) {
                     try {
-                        let data = JSON.parse(xhr.responseText);
-                        if (Array.isArray(data)) {
-                            console.log("DEBUG: successfully fetched", data.length, "plugins from store");
-                            let merged = data.slice();
-                             let fallbackList = [
-                                {
-                                    "id": "saravana/yoinkscreencapture",
-                                    "name": "YoinkScreenCapture",
-                                    "author": "saravana",
-                                    "description": "Intelligent screenshot overlay plugin using Yoink CV daemon.",
-                                    "repo": "https://github.com/ST-SARAVANAPRIYAN/nilastia-yoink-plugin",
-                                    "tags": ["utility", "screenshot", "system"],
-                                    "version": "1.1.0"
-                                },
-                                {
-                                    "id": "saravana/fluidchargingripple",
-                                    "name": "FluidChargingRipple",
-                                    "author": "saravana",
-                                    "description": "Premium AOSP-inspired fluid charging ripple animation overlay.",
-                                    "repo": "https://github.com/ST-SARAVANAPRIYAN/nilastia-fluid-charging-ripple",
-                                    "tags": ["utility", "charging", "animation", "ripple", "battery"],
-                                    "version": "1.0.0"
-                                },
-                                {
-                                    "id": "hari/f1weather",
-                                    "name": "F1 Schedule & Weather",
-                                    "author": "hari",
-                                    "description": "Formula 1 Grand Prix Schedule & Weather plugin that syncs weather forecasts with current race weekend tracks worldwide.",
-                                    "repo": "https://github.com/ihariganesh/nilastia-f1-weather-plugin",
-                                    "tags": ["f1", "weather", "dashboard", "formula1", "motorsports"],
-                                    "version": "1.0.0"
-                                },
-                                {
-                                    "id": "saravana/circletosearch",
-                                    "name": "CircleToSearch",
-                                    "author": "saravana",
-                                    "description": "Android-style Circle to Search & Google Lens with OCR, text selection, and live translation.",
-                                    "repo": "https://github.com/ST-SARAVANAPRIYAN/nilastia-circle-to-search",
-                                    "tags": ["lens", "search", "ocr", "translate", "circle-to-search"],
-                                    "version": "1.1.1"
-                                },
-                                {
-                                    "id": "saravana/bluewire",
-                                    "name": "BlueWire",
-                                    "author": "saravana",
-                                    "description": "Native Bluetooth Hands-Free call routing with low-latency audio loopback, floating HUD, and 3-way calling.",
-                                    "repo": "https://github.com/ST-SARAVANAPRIYAN/nilastia-bluewire",
-                                    "tags": ["bluetooth", "calls", "bluewire", "telephony", "audio", "phone"],
-                                    "version": "1.0.0"
-                                },
-                                {
-                                    "id": "saravana/imepanel",
-                                    "name": "IME Panel",
-                                    "author": "saravana",
-                                    "description": "Material 3 Japanese & multilingual IME candidate popup for fcitx5 with smooth animations, JMdict English glosses, and Mozc tuning.",
-                                    "repo": "https://github.com/ST-SARAVANAPRIYAN/nilastia-imepanel-plugin",
-                                    "tags": ["ime", "fcitx5", "mozc", "japanese", "input", "kimpanel"],
-                                    "version": "1.0.0"
-                                }
-                            ];
-                            for (let fp of fallbackList) {
-                                if (!merged.some(p => p.id === fp.id)) {
-                                    merged.push(fp);
-                                }
-                            }
-                            rootItem.storePlugins = merged;
-                            success = true;
-                        }
+                        let m = JSON.parse(xhr.responseText);
+                        let updated = root.storePlugins.slice();
+                        let entry = Object.assign({}, updated[idx]);
+                        if (m.version) entry.version = m.version;
+                        if (m.description) entry.description = m.description;
+                        if (m.tags && Array.isArray(m.tags)) entry.tags = m.tags;
+                        updated[idx] = entry;
+                        root.storePlugins = updated;
                     } catch (e) {
-                        console.error("Failed to parse store plugins JSON:", e);
+                        console.warn("Failed to parse remote manifest for", repoUrl, e);
                     }
                 }
-                if (!success) {
-                    rootItem.useFallbackPlugins();
-                }
-                rootItem.storeXhr = null;
-            }
+            };
+            xhr.send();
         }
-        xhr.send();
     }
 
     function fetchReadme(plugin) {
         root.selectedPluginReadme = "";
         if (!plugin) return;
-        
+
         let localInfo = root.findLocalPlugin(plugin);
         let isInstalled = localInfo !== null;
-        
+
         if (isInstalled && localInfo && localInfo.dir) {
             root.fetchingReadme = true;
-            fallbackTimer.repoUrl = plugin.repo || "";
-            fallbackTimer.start();
+            root.readmeFallbackRepo = plugin.repo || "";
             readmeReader.path = localInfo.dir + "/README.md";
             readmeReader.reload();
         } else if (plugin.repo) {
+            root.readmeFallbackRepo = "";
             root.fetchReadmeFromRepo(plugin.repo);
         }
     }
@@ -349,10 +280,16 @@ PageBase {
     }
 
     Component.onCompleted: {
+        Plugins.reload();
         fetchStorePlugins();
-        console.log("DEBUG: Plugins.plugins length =", Plugins.plugins.length);
-        console.log("DEBUG: storePlugins length =", root.storePlugins.length);
         Qt.callLater(() => { root.initialized = true; });
+    }
+
+    onVisibleChanged: {
+        if (visible && root.initialized) {
+            Plugins.reload();
+            fetchStorePlugins();
+        }
     }
 
 
@@ -1262,24 +1199,17 @@ PageBase {
             id: readmeReader
             printErrors: false
             onLoaded: {
-                fallbackTimer.stop();
                 root.fetchingReadme = false;
                 root.selectedPluginReadme = text();
-                if (root.selectedPluginReadme.trim() === "") {
-                    if (fallbackTimer.repoUrl) {
-                        root.fetchReadmeFromRepo(fallbackTimer.repoUrl);
-                    }
+                if (root.selectedPluginReadme.trim() === "" && root.readmeFallbackRepo) {
+                    root.fetchReadmeFromRepo(root.readmeFallbackRepo);
                 }
             }
-        },
-        Timer {
-            id: fallbackTimer
-            property string repoUrl: ""
-            interval: 100
-            repeat: false
-            onTriggered: {
-                if (repoUrl !== "") {
-                    root.fetchReadmeFromRepo(repoUrl);
+            onLoadFailed: {
+                if (root.readmeFallbackRepo) {
+                    root.fetchReadmeFromRepo(root.readmeFallbackRepo);
+                } else {
+                    root.fetchingReadme = false;
                 }
             }
         },
@@ -1289,55 +1219,55 @@ PageBase {
             command: ["sh", "-c", cmd]
             property string cmd: ""
             property var callback: null
+            property var oldIds: []
             property string stdoutText: ""
             property string stderrText: ""
-            property int lastExitCode: -1
 
             stdout: StdioCollector {
                 onStreamFinished: {
                     pluginInstaller.stdoutText = text;
-                    console.log("PluginInstaller stdout:", text);
                 }
             }
             stderr: StdioCollector {
                 onStreamFinished: {
                     pluginInstaller.stderrText = text;
-                    console.error("PluginInstaller stderr:", text);
                 }
             }
 
             onExited: code => {
-                Plugins.reload();
                 let success = (code === 0);
-                
+
                 if (success) {
-                    let oldIds = [];
-                    for (let i = 0; i < Plugins.plugins.length; i++) {
-                        oldIds.push(Plugins.plugins[i].id);
-                    }
                     Plugins.reload();
                     for (let j = 0; j < Plugins.plugins.length; j++) {
                         let p = Plugins.plugins[j];
-                        if (oldIds.indexOf(p.id) === -1) {
-                            console.log("Automatically enabling newly installed plugin:", p.id);
+                        if (pluginInstaller.oldIds.indexOf(p.id) === -1) {
                             Plugins.setPluginEnabled(p.id, true);
                         }
                     }
                 }
 
                 if (callback) {
-                    let errorMsg = success ? "" : (pluginInstaller.stderrText || pluginInstaller.stdoutText || "Unknown error (git clone failed)");
+                    let errorMsg = success ? "" : (pluginInstaller.stderrText || pluginInstaller.stdoutText || "Unknown error (git clone/pull failed)");
                     callback(success, errorMsg);
                 }
             }
 
             function install(repoUrl, pluginId, onDone) {
-                if (running) return;
+                if (running) {
+                    if (onDone) onDone(false, "Another installation is already in progress.");
+                    return;
+                }
                 callback = onDone;
                 stdoutText = "";
                 stderrText = "";
-                lastExitCode = -1;
-                cmd = "mkdir -p \"$HOME/.local/share/nilastia/plugins/" + pluginId + "/..\" && rm -rf \"$HOME/.local/share/nilastia/plugins/" + pluginId + "\" && git clone --depth 1 \"" + repoUrl + "\" \"$HOME/.local/share/nilastia/plugins/" + pluginId + "\"";
+                let snapshot = [];
+                for (let i = 0; i < Plugins.plugins.length; i++) {
+                    snapshot.push(Plugins.plugins[i].id);
+                }
+                oldIds = snapshot;
+                let dest = "$HOME/.local/share/nilastia/plugins/" + pluginId;
+                cmd = "mkdir -p \"$(dirname \"" + dest + "\")\" && if [ -d \"" + dest + "/.git\" ]; then git -C \"" + dest + "\" pull --rebase --autostash; else rm -rf \"" + dest + "\" && git clone --depth 1 \"" + repoUrl + "\" \"" + dest + "\"; fi";
                 running = true;
             }
         },
@@ -1347,26 +1277,24 @@ PageBase {
             command: ["sh", "-c", cmd]
             property string cmd: ""
 
-            stdout: StdioCollector {
-                onStreamFinished: console.log("PluginUninstaller stdout:", text)
-            }
             stderr: StdioCollector {
                 onStreamFinished: console.error("PluginUninstaller stderr:", text)
             }
 
-            onRunningChanged: {
-                if (!running) {
-                    Plugins.reload();
-                    root.showDetails = false;
-                    if (typeof Toaster !== "undefined" && Toaster) {
+            onExited: code => {
+                Plugins.reload();
+                root.showDetails = false;
+                if (typeof Toaster !== "undefined" && Toaster) {
+                    if (code === 0) {
                         Toaster.toast(qsTr("Plugin Uninstalled"), qsTr("Plugin removed successfully."), "delete");
+                    } else {
+                        Toaster.toast(qsTr("Uninstall Failed"), qsTr("Failed to remove plugin directory."), "error");
                     }
                 }
             }
             function uninstall(dirPath) {
                 if (running) return;
                 cmd = "rm -rf \"" + dirPath + "\"";
-                console.log("DEBUG: Running uninstall command:", cmd);
                 running = true;
             }
         }
