@@ -12,7 +12,7 @@
 
 <br />
 
-[**Watch 60s Showcase Video**](https://github.com/ST-SARAVANAPRIYAN/Nilastia/blob/main/assets/media/nilastia-promo-60s.mp4) &nbsp;·&nbsp; [**Installation**](#installation) &nbsp;·&nbsp; [**Features**](#highlights) &nbsp;·&nbsp; [**Keybindings**](#keybindings)
+[**Showcase**](#showcase) &nbsp;·&nbsp; [**Installation**](#installation) &nbsp;·&nbsp; [**Features**](#highlights) &nbsp;·&nbsp; [**Keybindings**](#keybindings)
 
 </div>
 
@@ -21,10 +21,7 @@
 ## Showcase
 
 <div align="center">
-  <a href="https://github.com/ST-SARAVANAPRIYAN/Nilastia/blob/main/assets/media/nilastia-promo-60s.mp4">
-    <img src="assets/screenshots/panels.png" alt="Nilastia 60s Showcase — Click to Watch" width="100%" />
-  </a>
-  <p>Click the preview above to play the <a href="https://github.com/ST-SARAVANAPRIYAN/Nilastia/blob/main/assets/media/nilastia-promo-60s.mp4">60-second showcase video (720p, 4.4 MB)</a>.</p>
+  <img src="assets/media/nilastia-promo-60s.webp" alt="Nilastia 60s Showcase" width="100%" />
 </div>
 
 <table>
