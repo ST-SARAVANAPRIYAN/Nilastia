@@ -1,90 +1,135 @@
-# 🌌 Nilastia Shell
-
 <div align="center">
 
-**A Fluid, Morphing Desktop Shell Ported for the Niri Window Manager**
+```text
+    _   ___ __           __  _
+   / | / (_) /___ ______/ /_(_)___ _
+  /  |/ / / / __ `/ ___/ __/ / __ `/
+ / /|  / / / /_/ (__  ) /_/ / /_/ /
+/_/ |_/_/_/\__,_/____/\__/_/\__,_/
+```
 
-*Based on the aesthetic-driven [Caelestia Shell](https://github.com/caelestia-dots/shell) but adapted natively to run under Niri.*
+**Fluid Material 3 Expressive Desktop Shell for Niri**
 
----
+*Niri · Quickshell · Qt6 · Material You · Arch & Fedora*
 
-[![GitHub last commit](https://img.shields.io/github/last-commit/ST-SARAVANAPRIYAN/Nilastia?style=for-the-badge&labelColor=101418&color=9ccbfb)](https://github.com/ST-SARAVANAPRIYAN/Nilastia)
-[![GitHub Repo stars](https://img.shields.io/github/stars/ST-SARAVANAPRIYAN/Nilastia?style=for-the-badge&labelColor=101418&color=b9c8da)](https://github.com/ST-SARAVANAPRIYAN/Nilastia)
+<br>
+
+[![Last Commit](https://img.shields.io/github/last-commit/ST-SARAVANAPRIYAN/Nilastia?style=for-the-badge&labelColor=0d1117&color=cba6f7)](https://github.com/ST-SARAVANAPRIYAN/Nilastia/commits/main)
+[![Stars](https://img.shields.io/github/stars/ST-SARAVANAPRIYAN/Nilastia?style=for-the-badge&labelColor=0d1117&color=89b4fa)](https://github.com/ST-SARAVANAPRIYAN/Nilastia/stargazers)
+[![WM](https://img.shields.io/badge/WM-Niri-cba6f7?style=for-the-badge&labelColor=0d1117)](https://github.com/YaLTeR/niri)
+[![Engine](https://img.shields.io/badge/Shell-Quickshell-89b4fa?style=for-the-badge&labelColor=0d1117)](https://quickshell.outfoxxed.me)
 
 </div>
 
 ---
 
-## 🚀 Overview
+## Showcase (60s Tour)
 
-**Nilastia Shell** is a fully functional, highly polished desktop shell for the **Niri window manager**. It replicates the aesthetic experience of the original Caelestia Shell (originally built for Hyprland) using a custom **Niri translation layer**. 
+<div align="center">
 
-Through an IPC event-stream parser and action translation mock, the shell interacts directly with Niri, giving you a fluid, animated bar, a detailed resource control center, dynamic screenshot utility, and automatic Material Design 3 color palette matching based on your desktop wallpaper.
+<video src="https://raw.githubusercontent.com/ST-SARAVANAPRIYAN/Nilastia/main/assets/media/nilastia-promo-60s.mp4" controls muted playsinline width="100%"></video>
 
----
+<sub>If the inline player does not load in your viewer, open <a href="assets/media/nilastia-promo-60s.mp4"><code>assets/media/nilastia-promo-60s.mp4</code></a> directly.</sub>
 
-## ✨ Features
-
-- **Niri Workspace Indicators**: Workspace pills light up dynamically matching Niri's scrolling workspace ribbon.
-- **Active Window Status**: Real-time display of focused window title and matching application icon.
-- **Material You Dynamic Theming**: Automated color-palette generation from your desktop wallpaper using the `caelestia-cli` backend, saving colors directly to `scheme.json` and refreshing UI widgets on the fly.
-- **Keyboard Layout Switcher**: Native Niri keyboard layout querying and switching via a clean bar popout.
-- **Interactive Control Center (Dashboard)**: Includes CPU, RAM, GPU, storage, battery, network resource cards, and a Media controller with lyrics and circular cover visualizer.
-- **Screenshot Area Picker**: Leverages Niri output dimensions to highlight and screenshot selected windows, screens, or custom regions.
-- **Systemd User Service**: Starts automatically alongside your Niri graphical session.
+</div>
 
 ---
 
-## ⌨️ Niri Keybindings
+## Screenshots
 
-The shell exposes standard IPC endpoints that can be mapped to your Niri configuration. You can bind these in your [`~/.config/niri/config.d/70-binds.kdl`](file:///home/saravana/.config/niri/config.d/70-binds.kdl):
+<table align="center">
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/panels.png" alt="Bar, Clock & Bluetooth Popout" />
+      <br />
+      <sub><strong>Edge Bar & Popouts</strong> — Taskbar, Clock, Bluetooth & Audio</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/launcher.png" alt="Unified Launcher Search" />
+      <br />
+      <sub><strong>Unified Launcher</strong> — Apps, Actions & Settings with Filter Chips</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/nexus.png" alt="Nexus Settings" />
+      <br />
+      <sub><strong>Nexus Control Panel</strong> — Material 3 Expressive Settings</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/circle-to-search.png" alt="CircleToSearch & Niri Cutout" />
+      <br />
+      <sub><strong>Plugin Ecosystem</strong> — CircleToSearch, Cutout Shadows & Niri</sub>
+    </td>
+  </tr>
+</table>
+
+<div align="center">
+  <img src="assets/screenshots/utilities.png" alt="Utilities & Charging Ripple" width="75%" />
+  <br />
+  <sub><strong>Utilities & Fluid Charging Ripple</strong> — Screen Recorder, Quick Toggles & Live Plugins</sub>
+</div>
+
+---
+
+## Architecture & Highlights
+
+* **Native Niri Translation Layer** — IPC event-stream parser and workspace ribbon integration driving smooth bar pills, active window metadata, and per-monitor state.
+* **144Hz-Preserving Blur & Shadows** — Unmapped-at-idle drawer blur surface with dynamic `wl_region` tracking (`xray=false` without idle frame-rate drops) plus GPU cutout and shell drop shadows.
+* **Unified Launcher Search** — Search installed apps, prefix commands (`>calc`, `>wallpaper`, `>scheme`, `>variant`, `>settings`, `Random`, `Light`, `Dark`), and Nexus settings from one bar with `All` / `Apps` / `Settings` / `Actions` filter chips.
+* **Nexus Settings & Live Updates** — Deep-linked Material 3 Expressive settings (`niri-nilastia-shell`), background git update polling, live commit changelog viewer, and GitHub diff links.
+* **Plugin Store & Dynamic Keybinds** — Browse, install, update, and configure plugins in-app (including *CircleToSearch*, *FluidChargingRipple*, *BlueWire*, *IME Panel*, *F1 Weather*, and *Yoink*) with automatic `75-plugin-binds.kdl` injection and Material 3 loading indicators.
+* **Material You Theming** — Extracts palettes from static images, GIFs, or video wallpapers via `materialyoucolor` & `matugen`, syncing shell, Kitty, VSCode, and GTK/Chromium themes on the fly.
+* **Two-Stage Hybrid Installer & Greeter** — Fast `--minimal` TTY bootstrapper with post-login onboarding for optional extras, plus optional `greetd` (`nilastia-greeter`) setup.
+
+---
+
+## Keybindings
+
+Default bindings live in `~/.config/niri/config.d/70-binds.kdl` (plugin binds in `75-plugin-binds.kdl`):
 
 ```kdl
-// Toggles the resource dashboard
-Super+G { spawn "quickshell" "-c" "niri-caelestia-shell" "ipc" "call" "drawers" "toggle" "dashboard"; }
+// Toggle resource & media dashboard
+Super+G     { spawn "quickshell" "-c" "niri-nilastia-shell" "ipc" "call" "drawers" "toggle" "dashboard"; }
 
-// Toggles the application launcher drawer
-Mod+Space repeat=false { spawn "quickshell" "-c" "niri-caelestia-shell" "ipc" "call" "drawers" "toggle" "launcher"; }
+// Toggle unified launcher (Apps, Actions & Settings)
+Mod+Space   { spawn "quickshell" "-c" "niri-nilastia-shell" "ipc" "call" "drawers" "toggle" "launcher"; }
 
-// Toggles the session exit/lock drawer
-Mod+Shift+Q { spawn "quickshell" "-c" "niri-caelestia-shell" "ipc" "call" "drawers" "toggle" "session"; }
+// Open Nexus settings
+Mod+N       { spawn "quickshell" "-c" "niri-nilastia-shell" "ipc" "call" "nexus" "open"; }
 
-// Triggers screenshot area picker
-Mod+Shift+S { spawn "quickshell" "-c" "niri-caelestia-shell" "ipc" "call" "picker" "open"; }
+// Toggle session / power drawer
+Mod+Shift+Q { spawn "quickshell" "-c" "niri-nilastia-shell" "ipc" "call" "drawers" "toggle" "session"; }
+
+// Screenshot region / window picker
+Mod+Shift+S { spawn "quickshell" "-c" "niri-nilastia-shell" "ipc" "call" "picker" "open"; }
+
+// Clipboard history
+Mod+V       { spawn "quickshell" "-c" "niri-nilastia-shell" "ipc" "call" "clipboard" "open"; }
 
 // Lock screen
-Mod+Alt+L allow-when-locked=true { spawn "quickshell" "-c" "niri-caelestia-shell" "ipc" "call" "lock" "lock"; }
+Mod+Alt+L   { spawn "quickshell" "-c" "niri-nilastia-shell" "ipc" "call" "lock" "lock"; }
 ```
 
 ---
 
-## 🛠️ Graphical Settings UI ("Nexus")
+## Installation
 
-Nilastia features a built-in control panel for configuring your desktop theme, borders, layout paddings, and background widgets. Open it by running:
+### 1. One-Line Bootstrapper (Arch Linux & Fedora)
 
-```bash
-quickshell -c niri-caelestia-shell ipc call nexus open
-```
-
----
-
-## 📦 Installation & Setup
-
-### 1. Quick One-Line Install (Arch Linux & Fedora)
-
-Run the bootstrapper from a fresh TTY or terminal:
+Run from a fresh TTY or terminal:
 
 ```bash
 curl -fsSL https://st-saravanapriyan.github.io/Nilastia/i | bash
 ```
 
-- **Two-Stage Hybrid Flow (Default):** Piped `curl` installs default to `--minimal` (core desktop, Niri, Quickshell, `greetd` greeter, and essential Qt/font packages) so you get into the desktop quickly. On first login, an onboarding card offers **Install Extras** (`nilastia install --extras`) for optional tools (screenshots, audio visualizer, Bluetooth, IME, etc.).
-- **Full Install in One Shot:** Pass `--full` if you want to select all package groups upfront:
+* **Default (`--minimal`):** Installs core desktop, Niri, Quickshell, `greetd` greeter, and essential Qt/font dependencies first, then offers **Install Extras** (`nilastia install --extras`) on first login for screenshots, visualizer, Bluetooth, and IME tools.
+* **Full Install:** Select all package groups upfront:
   ```bash
   curl -fsSL https://st-saravanapriyan.github.io/Nilastia/i | bash -s -- --full
   ```
 
-### 2. Manual / Local Install
+### 2. Manual Local Install
 
 ```bash
 git clone --depth 1 https://github.com/ST-SARAVANAPRIYAN/Nilastia.git ~/.local/share/nilastia-repo
@@ -92,26 +137,35 @@ cd ~/.local/share/nilastia-repo
 ./setup install
 ```
 
-### 3. Post-Install & Updates
+### 3. CLI Maintenance
 
-- **Verify system health:** `nilastia doctor`
-- **Pull & rebuild anytime:** `nilastia update`
-- **Install optional extras later:** `nilastia install --extras`
-
----
-
-## 📁 File Structure
-
-- [`services/Hypr.qml`](file:///home/saravana/projects/calestia/shell/services/Hypr.qml) - The compositor translation layer mocking Hyprland's IPC to execute Niri actions.
-- [`services/ShellState.qml`](file:///home/saravana/projects/calestia/shell/services/ShellState.qml) - Screen-specific active workspace states.
-- [`modules/bar/popouts/kblayout/KbLayoutModel.qml`](file:///home/saravana/projects/calestia/shell/modules/bar/popouts/kblayout/KbLayoutModel.qml) - Lists and switches layouts using Niri.
-- [`run_shell.sh`](file:///home/saravana/projects/calestia/shell/run_shell.sh) - Service runner script setting up the library import paths.
+```bash
+nilastia doctor             # Verify dependencies, systemd service & greetd status
+nilastia update             # Interactive TUI updater (backup, pull, rebuild, restart)
+nilastia install --extras   # Install optional tools after minimal setup
+nilastia scheme set ...     # Apply Material You colour schemes
+nilastia wallpaper set ...  # Set static, GIF, or video wallpaper
+```
 
 ---
 
-## 💖 Credits & Acknowledgements
+## Repository Layout
 
-- **[Caelestia Shell](https://github.com/caelestia-dots/shell)**: The original fluid, morphing desktop shell and widgets designed and created by **[Soramane](https://github.com/Soramane)** and the **caelestia-dots** contributors.
-- **[Quickshell](https://quickshell.outfoxxed.me)**: The QML-based Wayland shell scripting engine developed by **[Outfoxxed](https://github.com/Outfoxxed)**, which handles layout drawing, widget rendering, and dynamic configuration hot-reloading.
-- **[iNiR](https://github.com/snowarch/iNiR)**: A Niri shell based on illogical-impulse with some modifications.
+```text
+.
+├── cli/        # Python `nilastia` CLI (install, update, doctor, scheme, wallpaper)
+├── modules/    # Quickshell QML modules (bar, drawers, launcher, lock, nexus, utilities)
+├── services/   # Core singletons (Hypr/Niri IPC, Updates, Wallpapers, Audio, Nmcli, Weather)
+├── plugin/     # C++ Qt6 plugins (Nilastia, Config, Services, Plugins, M3Shapes)
+├── niri/       # Modular Niri configuration (`config.d/*.kdl`)
+├── greeter/    # `greetd` + Cage greeter integration
+└── assets/     # Themes, fonts, showcase media, and default configurations
+```
 
+---
+
+## Credits
+
+* **[Caelestia Shell](https://github.com/caelestia-dots/shell)** — Original fluid desktop shell and widget design by **[Soramane](https://github.com/Soramane)** and contributors.
+* **[Quickshell](https://quickshell.outfoxxed.me)** — QML-based Wayland shell engine by **[Outfoxxed](https://github.com/Outfoxxed)**.
+* **[iNiR](https://github.com/snowarch/iNiR)** — Niri shell reference and Wayland integration inspiration.
