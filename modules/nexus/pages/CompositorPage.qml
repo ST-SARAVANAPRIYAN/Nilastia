@@ -55,11 +55,18 @@ PageBase {
         }
 
         NavRow {
-            last: true
             icon: "blur_on"
             text: qsTr("Blur & Transparency")
             subtext: qsTr("Configure compositor blur passes, active window opacity, and rules")
             onClicked: root.nState.openSubPage(5)
+        }
+
+        NavRow {
+            last: true
+            icon: "keyboard_command_key"
+            text: qsTr("Keybinds")
+            subtext: qsTr("View, edit, and create Niri keyboard shortcuts")
+            onClicked: root.nState.openSubPage(6)
         }
     }
 }

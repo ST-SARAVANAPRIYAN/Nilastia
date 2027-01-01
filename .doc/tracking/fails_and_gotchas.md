@@ -4,6 +4,14 @@ This document lists critical technical constraints, lessons learned, and histori
 
 ---
 
+## 🖱️ Wayland Input Mask Corner Rounding (`Regions.qml`)
+
+### The Issue
+*   Rounding the input `Region` (`radius: extraLargeRounding` when `offsetScale < 1`) on `ContentWindow`'s `Intersection.Xor` mask shaves the 1 px screen corners `(width-1, 0)` and `(width-1, height-1)` out of the Wayland input region the instant a corner/edge panel begins to open, causing an infinite `wl_pointer.leave` → close → `wl_pointer.enter` → open flicker loop.
+*   **Fix:** Keep `radius: 0` on `Regions.qml`'s input `R` component (visual rounding is handled by QML rendering), and use `mouseLeaveTimer` (150 ms) in `Interactions.qml`.
+
+---
+
 ## 🔒 SDDM Greeter Constraints (Qt5 vs. Qt6)
 
 ### The Issue

@@ -143,6 +143,9 @@ QtObject {
                 Component {
                     CompositorBlur {}
                 }
+                Component {
+                    CompositorKeybinds {}
+                }
             }
         },
 

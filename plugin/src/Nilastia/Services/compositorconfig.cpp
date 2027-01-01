@@ -6,6 +6,7 @@
 #include <qregularexpression.h>
 #include <qpair.h>
 #include <qfileinfo.h>
+#include <qstandardpaths.h>
 #include <qprocess.h>
 #include <qtimer.h>
 #include <qcoreapplication.h>
@@ -1100,6 +1101,316 @@ void Compositor::applyAnimationPreset(const QString& name, int intensity) {
     animContent = setSpringParams(animContent, QStringLiteral("exit-confirmation-open-close"), exitD, exitS);
 
     writeFileContent(QStringLiteral("60-animations.kdl"), animContent);
+}
+
+namespace {
+
+struct ParsedBind {
+    QString key;
+    QString action;
+    QString category;
+    QString description;
+    bool repeat = true;
+    bool allowWhenLocked = false;
+    QString hotkeyTitle;
+    int lineIndex = -1;
+};
+
+QList<ParsedBind> parseBindsFromContent(const QString& content, const QString& defaultCategory) {
+    QList<ParsedBind> list;
+    const QStringList lines = content.split(QChar('\n'));
+    QString currentCategory = defaultCategory;
+    QString pendingComment;
+    bool inBinds = false;
+    int braceDepth = 0;
+
+    static const QRegularExpression bindRe(
+        QStringLiteral(R"(^\s*([A-Za-z0-9_+]+)\s*(.*?)\{\s*(.+?)\s*;?\s*\}\s*(?://.*)?$)"));
+    static const QRegularExpression titleRe(
+        QStringLiteral(R"re(hotkey-overlay-title="([^"]*)")re"));
+
+    for (int i = 0; i < lines.size(); ++i) {
+        const QString trimmed = lines[i].trimmed();
+        if (!inBinds) {
+            if (trimmed.startsWith(QStringLiteral("binds")) && trimmed.contains(QChar('{'))) {
+                inBinds = true;
+                braceDepth = trimmed.count(QChar('{')) - trimmed.count(QChar('}'));
+            }
+            continue;
+        }
+
+        if (trimmed.startsWith(QStringLiteral("//"))) {
+            const QString c = trimmed.mid(2).trimmed();
+            if (c.contains(QStringLiteral("═══")) || c.contains(QStringLiteral("───"))) {
+                // Section divider
+            } else if (i > 0 && lines[i - 1].trimmed().contains(QStringLiteral("═══")) && !c.isEmpty()) {
+                currentCategory = c;
+                pendingComment.clear();
+            } else if (!c.isEmpty()) {
+                pendingComment = c;
+            }
+            continue;
+        }
+
+        if (trimmed.isEmpty()) {
+            pendingComment.clear();
+            continue;
+        }
+
+        const auto m = bindRe.match(lines[i]);
+        if (m.hasMatch()) {
+            ParsedBind b;
+            b.key = m.captured(1).trimmed();
+            const QString attrs = m.captured(2);
+            QString act = m.captured(3).trimmed();
+            if (act.endsWith(QChar(';')))
+                act.chop(1);
+            b.action = act.trimmed();
+            b.category = currentCategory;
+            b.description = pendingComment;
+            b.repeat = !attrs.contains(QStringLiteral("repeat=false"));
+            b.allowWhenLocked = attrs.contains(QStringLiteral("allow-when-locked=true"));
+            const auto tm = titleRe.match(attrs);
+            if (tm.hasMatch())
+                b.hotkeyTitle = tm.captured(1);
+            b.lineIndex = i;
+            list.append(b);
+            pendingComment.clear();
+        } else {
+            pendingComment.clear();
+        }
+
+        braceDepth += trimmed.count(QChar('{')) - trimmed.count(QChar('}'));
+        if (braceDepth <= 0) {
+            break;
+        }
+    }
+    return list;
+}
+
+QString keybindsBackupPath() {
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/nilastia");
+    QDir().mkpath(dir);
+    return dir + QStringLiteral("/70-binds.kdl.bak");
+}
+
+QString normalizeKeyCombo(const QString& combo) {
+    const QStringList parts = combo.trimmed().split(QChar('+'), Qt::SkipEmptyParts);
+    bool hasMod = false, hasCtrl = false, hasAlt = false, hasShift = false;
+    QStringList rest;
+    for (const QString& raw : parts) {
+        const QString p = raw.trimmed().toLower();
+        if (p == QStringLiteral("mod") || p == QStringLiteral("super")) {
+            hasMod = true;
+        } else if (p == QStringLiteral("ctrl") || p == QStringLiteral("control")) {
+            hasCtrl = true;
+        } else if (p == QStringLiteral("alt")) {
+            hasAlt = true;
+        } else if (p == QStringLiteral("shift")) {
+            hasShift = true;
+        } else {
+            rest.append(p);
+        }
+    }
+    QStringList norm;
+    if (hasMod) norm.append(QStringLiteral("mod"));
+    if (hasCtrl) norm.append(QStringLiteral("ctrl"));
+    if (hasAlt) norm.append(QStringLiteral("alt"));
+    if (hasShift) norm.append(QStringLiteral("shift"));
+    norm.append(rest);
+    return norm.join(QChar('+'));
+}
+
+QString validateAndCommitBinds(const QString& backupContent, const QString& newContent) {
+    writeFileContent(QStringLiteral("70-binds.kdl"), newContent);
+
+    QProcess proc;
+    proc.start(QStringLiteral("niri"), { QStringLiteral("validate") });
+    if (proc.waitForFinished(3000) && proc.exitStatus() == QProcess::NormalExit && proc.exitCode() != 0) {
+        const QString err = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+        writeFileContent(QStringLiteral("70-binds.kdl"), backupContent);
+        return err.isEmpty() ? QStringLiteral("Invalid Niri KDL keybind syntax") : err;
+    }
+
+    QFile bak(keybindsBackupPath());
+    if (bak.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+        bak.write(backupContent.toUtf8());
+    }
+    return QString();
+}
+
+} // namespace
+
+QVariantList Compositor::getKeybinds() {
+    QVariantList result;
+    const QString coreContent = getFileContent(QStringLiteral("70-binds.kdl"));
+    for (const auto& b : parseBindsFromContent(coreContent, QStringLiteral("General"))) {
+        QVariantMap map;
+        map.insert(QStringLiteral("key"), b.key);
+        map.insert(QStringLiteral("action"), b.action);
+        map.insert(QStringLiteral("category"), b.category);
+        map.insert(QStringLiteral("description"), b.description);
+        map.insert(QStringLiteral("repeat"), b.repeat);
+        map.insert(QStringLiteral("allowWhenLocked"), b.allowWhenLocked);
+        map.insert(QStringLiteral("hotkeyTitle"), b.hotkeyTitle);
+        map.insert(QStringLiteral("readonly"), false);
+        result.append(map);
+    }
+
+    const QString pluginContent = getFileContent(QStringLiteral("75-plugin-binds.kdl"));
+    for (const auto& b : parseBindsFromContent(pluginContent, QStringLiteral("Plugin Binds"))) {
+        QVariantMap map;
+        map.insert(QStringLiteral("key"), b.key);
+        map.insert(QStringLiteral("action"), b.action);
+        map.insert(QStringLiteral("category"), QStringLiteral("Plugin Binds"));
+        map.insert(QStringLiteral("description"), b.description);
+        map.insert(QStringLiteral("repeat"), b.repeat);
+        map.insert(QStringLiteral("allowWhenLocked"), b.allowWhenLocked);
+        map.insert(QStringLiteral("hotkeyTitle"), b.hotkeyTitle);
+        map.insert(QStringLiteral("readonly"), true);
+        result.append(map);
+    }
+    return result;
+}
+
+QString Compositor::saveKeybind(
+    const QString& oldKey,
+    const QString& newKey,
+    const QString& action,
+    const QString& description,
+    bool repeat,
+    bool allowWhenLocked,
+    const QString& hotkeyTitle) {
+    const QString k = newKey.trimmed();
+    const QString act = action.trimmed();
+    if (k.isEmpty() || act.isEmpty()) {
+        return QStringLiteral("Key shortcut and action cannot be empty.");
+    }
+
+    static const QRegularExpression validKeyRe(QStringLiteral(R"(^[A-Za-z0-9_+]+$)"));
+    if (!validKeyRe.match(k).hasMatch()) {
+        return QStringLiteral("Shortcut '%1' contains invalid characters. Use Mod+Shift+T format without spaces.").arg(k);
+    }
+
+    const QString orig = getFileContent(QStringLiteral("70-binds.kdl"));
+    if (orig.isEmpty()) {
+        return QStringLiteral("Could not read ~/.config/niri/config.d/70-binds.kdl");
+    }
+
+    const QString normNew = normalizeKeyCombo(k);
+    const QString normOld = normalizeKeyCombo(oldKey);
+
+    const auto existing = parseBindsFromContent(orig, QStringLiteral("General"));
+    for (const auto& b : existing) {
+        if (normalizeKeyCombo(b.key) == normNew && normalizeKeyCombo(b.key) != normOld) {
+            return QStringLiteral("Duplicate shortcut: '%1' conflicts with '%2' (%3)").arg(k, b.key, b.action);
+        }
+    }
+
+    const QString pluginContent = getFileContent(QStringLiteral("75-plugin-binds.kdl"));
+    for (const auto& b : parseBindsFromContent(pluginContent, QStringLiteral("Plugin Binds"))) {
+        if (normalizeKeyCombo(b.key) == normNew) {
+            return QStringLiteral("Conflict with plugin keybind: '%1' is reserved by '%2' (%3)").arg(k, b.key, b.action);
+        }
+    }
+
+    QStringList attrs;
+    if (!repeat)
+        attrs.append(QStringLiteral("repeat=false"));
+    if (allowWhenLocked)
+        attrs.append(QStringLiteral("allow-when-locked=true"));
+    if (!hotkeyTitle.trimmed().isEmpty()) {
+        QString escaped = hotkeyTitle.trimmed();
+        escaped.replace(QChar('"'), QStringLiteral("\\\""));
+        attrs.append(QStringLiteral("hotkey-overlay-title=\"%1\"").arg(escaped));
+    }
+    const QString attrStr = attrs.isEmpty() ? QString() : (QStringLiteral(" ") + attrs.join(QChar(' ')));
+    QString cleanAct = act;
+    if (cleanAct.endsWith(QChar(';')))
+        cleanAct.chop(1);
+    const QString newLine = QStringLiteral("    %1%2 { %3; }").arg(k, attrStr, cleanAct.trimmed());
+
+    QStringList lines = orig.split(QChar('\n'));
+    int targetLine = -1;
+    if (!oldKey.trimmed().isEmpty()) {
+        for (const auto& b : existing) {
+            if (b.key.compare(oldKey.trimmed(), Qt::CaseInsensitive) == 0) {
+                targetLine = b.lineIndex;
+                break;
+            }
+        }
+    }
+
+    if (targetLine >= 0 && targetLine < lines.size()) {
+        lines[targetLine] = newLine;
+        if (!description.trimmed().isEmpty()) {
+            if (targetLine > 0 && lines[targetLine - 1].trimmed().startsWith(QStringLiteral("//"))) {
+                lines[targetLine - 1] = QStringLiteral("    // ") + description.trimmed();
+            } else {
+                lines.insert(targetLine, QStringLiteral("    // ") + description.trimmed());
+            }
+        }
+    } else {
+        int closeIdx = -1;
+        for (int i = lines.size() - 1; i >= 0; --i) {
+            if (lines[i].trimmed() == QStringLiteral("}")) {
+                closeIdx = i;
+                break;
+            }
+        }
+        if (closeIdx < 0)
+            closeIdx = lines.size();
+        if (!description.trimmed().isEmpty()) {
+            lines.insert(closeIdx, QStringLiteral("    // ") + description.trimmed());
+            closeIdx++;
+        }
+        lines.insert(closeIdx, newLine);
+    }
+
+    return validateAndCommitBinds(orig, lines.join(QChar('\n')));
+}
+
+QString Compositor::deleteKeybind(const QString& key) {
+    const QString orig = getFileContent(QStringLiteral("70-binds.kdl"));
+    if (orig.isEmpty()) {
+        return QStringLiteral("Could not read ~/.config/niri/config.d/70-binds.kdl");
+    }
+    const auto existing = parseBindsFromContent(orig, QStringLiteral("General"));
+    int targetLine = -1;
+    for (const auto& b : existing) {
+        if (b.key.compare(key.trimmed(), Qt::CaseInsensitive) == 0) {
+            targetLine = b.lineIndex;
+            break;
+        }
+    }
+    if (targetLine < 0) {
+        return QStringLiteral("Keybind '%1' not found.").arg(key);
+    }
+    QStringList lines = orig.split(QChar('\n'));
+    lines.removeAt(targetLine);
+    if (targetLine > 0 && lines[targetLine - 1].trimmed().startsWith(QStringLiteral("//"))
+        && !lines[targetLine - 1].trimmed().contains(QStringLiteral("═══"))) {
+        lines.removeAt(targetLine - 1);
+    }
+    return validateAndCommitBinds(orig, lines.join(QChar('\n')));
+}
+
+bool Compositor::hasKeybindsBackup() {
+    return QFileInfo::exists(keybindsBackupPath());
+}
+
+QString Compositor::restoreKeybindsBackup() {
+    QFile bak(keybindsBackupPath());
+    if (!bak.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return QStringLiteral("No previous keybinds backup found.");
+    }
+    const QString backupContent = QString::fromUtf8(bak.readAll());
+    bak.close();
+    if (backupContent.trimmed().isEmpty()) {
+        return QStringLiteral("Backup file is empty.");
+    }
+    const QString current = getFileContent(QStringLiteral("70-binds.kdl"));
+    return validateAndCommitBinds(current, backupContent);
 }
 
 } // namespace nilastia::services

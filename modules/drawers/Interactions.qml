@@ -50,6 +50,34 @@ CustomMouseArea {
         }
     }
 
+    Timer {
+        id: mouseLeaveTimer
+        interval: 150
+        repeat: false
+        onTriggered: {
+            if (root.containsMouse)
+                return;
+            if (!root.osdShortcutActive) {
+                root.screenState.osd = false;
+                root.panels.osd.hovered = false;
+            }
+            if (!root.dashboardShortcutActive)
+                root.screenState.dashboard = false;
+            if (!root.utilitiesShortcutActive)
+                root.screenState.utilities = false;
+            if (!root.launcherShortcutActive && (root.isModeClick(Config.launcher) || root.isModeHover(Config.launcher)))
+                root.screenState.launcher = false;
+            if (!root.sidebarShortcutActive && (root.isModeClick(Config.sidebar) || root.isModeHover(Config.sidebar)))
+                root.screenState.sidebar = false;
+            if (!root.popouts.currentName.startsWith("traymenu") || ((root.popouts.current as StackView)?.depth ?? 0) <= 1) {
+                root.popouts.hasCurrent = false;
+                root.bar.closeTray();
+            }
+            if (root.isModeHover(Config.bar) || root.isModeClick(Config.bar))
+                root.bar.isHovered = false;
+        }
+    }
+
     function updateOsd(showOsd) {
         if (!osdShortcutActive) {
             if (showOsd) {
@@ -304,33 +332,11 @@ CustomMouseArea {
         }
     }
     onContainsMouseChanged: {
-        if (!containsMouse) {
+        if (containsMouse) {
+            mouseLeaveTimer.stop();
+        } else {
             dashboardHoverTimer.stop();
-            // Only hide if not activated by shortcut
-            if (!osdShortcutActive) {
-                screenState.osd = false;
-                root.panels.osd.hovered = false;
-            }
-
-            if (!dashboardShortcutActive)
-                screenState.dashboard = false;
-
-            if (!utilitiesShortcutActive)
-                screenState.utilities = false;
-
-            if (!launcherShortcutActive && (isModeClick(Config.launcher) || isModeHover(Config.launcher)))
-                screenState.launcher = false;
-
-            if (!sidebarShortcutActive && (isModeClick(Config.sidebar) || isModeHover(Config.sidebar)))
-                screenState.sidebar = false;
-
-            if (!popouts.currentName.startsWith("traymenu") || ((popouts.current as StackView)?.depth ?? 0) <= 1) {
-                popouts.hasCurrent = false;
-                bar.closeTray();
-            }
-
-            if (isModeHover(Config.bar) || isModeClick(Config.bar))
-                bar.isHovered = false;
+            mouseLeaveTimer.restart();
         }
     }
 
@@ -420,13 +426,13 @@ CustomMouseArea {
             // Show/hide sidebar on hover or click-revealed hover-to-close
             if (!pressed) {
                 const inSidebarArea = inRightPanel(panels.sidebar, x, y) || inRightPanel(panels.sessionWrapper, x, y);
+                const showSidebarHover = x > Math.min(width - Math.max(4, root.borderThickness), bar.implicitWidth + panels.sidebar.x) && y <= sidebarTriggerY;
                 if (isModeHover(Config.sidebar)) {
-                    const showSidebarHover = x > Math.min(width - Math.max(4, root.borderThickness), bar.implicitWidth + panels.sidebar.x) && y <= sidebarTriggerY;
                     if (showSidebarHover && !screenState.sidebar) {
                         screenState.sidebar = true;
-                    } else if (!sidebarShortcutActive && !inSidebarArea) {
+                    } else if (!sidebarShortcutActive && !inSidebarArea && !showSidebarHover) {
                         screenState.sidebar = false;
-                    } else if (inSidebarArea && sidebarShortcutActive) {
+                    } else if ((inSidebarArea || showSidebarHover) && sidebarShortcutActive) {
                         sidebarShortcutActive = false;
                     }
                 } else if (isModeClick(Config.sidebar)) {

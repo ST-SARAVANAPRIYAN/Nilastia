@@ -11,6 +11,9 @@ This document lists all system features that are confirmed working, along with t
 *   Removes `python-pillow` and `python-materialyoucolor` dependencies from `core_build`.
 *   `bin/nilastia` prefers local `cli-rs/target/release/nilastia`, then `~/.local/share/nilastia/bin/nilastia`, or auto-downloads `cli-latest` from GitHub Releases (with `cargo` and Python fallbacks).
 *   `.github/workflows/release-cli.yml` builds and publishes `nilastia-linux-x86_64` on `cli-rs/**` changes.
+*   **Dynamic App Integrations (`cli-rs/src/theme.rs`, `ColourSelect.qml`):** `nilastia theme status | apply | toggle` auto-detects installed terminals/editors/browsers/tools, clears stale `sequences.txt` when `enableTerm` is disabled, and drives Nexus `ColourSelect.qml` dynamically.
+*   **Corner Hover Stability (`modules/drawers/Regions.qml`, `Interactions.qml`):** `radius: 0` on input mask `R` + 150 ms `mouseLeaveTimer` + `showSidebarHover` retention keeps top-right and bottom-right corner hover triggers rock-solid.
+*   **Compositor Keybinds Editor (`CompositorKeybinds.qml`, `compositorconfig.cpp`):** Reads `70-binds.kdl` (and read-only `75-plugin-binds.kdl`), supports search, interactive `Capture` key recording, preset & custom Niri actions, `repeat` / `allow-when-locked` attributes, canonical modifier-order conflict detection across core + plugin binds, bare-key modifier warning, two-step delete confirmation, safe bind duplication (`content_copy`), undo/restore backup (`~/.local/state/nilastia/70-binds.kdl.bak`), and `niri validate` rollback protection.
 
 ### How to Test / Run
 ```bash

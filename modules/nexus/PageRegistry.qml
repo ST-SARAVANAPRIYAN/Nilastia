@@ -185,6 +185,7 @@ QtObject {
         { title: qsTr("Compositor animations"), path: qsTr("Compositor › Animations"), icon: "motion_photos_on", pageIdx: 7, subPageIdx: 4, target: "Animations", keywords: ["animations", "spring", "damping", "speed", "workspace", "open", "close", "motion blur"] },
         { title: qsTr("Shell motion blur"), path: qsTr("Compositor › Animations"), icon: "blur_on", pageIdx: 7, subPageIdx: 4, target: "Shell Motion Blur", keywords: ["motion blur", "blur", "directional blur", "velocity", "drawer", "battery"] },
         { title: qsTr("Blur, X-Ray & opacity"), path: qsTr("Compositor › Blur & Transparency"), icon: "blur_on", pageIdx: 7, subPageIdx: 5, target: "Blur", keywords: ["blur", "xray", "x-ray", "opacity", "transparency", "window rules"] },
+        { title: qsTr("Keybinds & shortcuts"), path: qsTr("Compositor › Keybinds"), icon: "keyboard_command_key", pageIdx: 7, subPageIdx: 6, target: "New Keybind", keywords: ["keybinds", "shortcuts", "hotkeys", "bindings", "remap", "70-binds"] },
 
         // Panels (pageIdx: 8)
         { title: qsTr("Dashboard panel"), path: qsTr("Panels › Dashboard"), icon: "dashboard", pageIdx: 8, subPageIdx: 1, target: "Dashboard", keywords: ["dashboard", "reveal", "hover"] },

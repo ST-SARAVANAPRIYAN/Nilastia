@@ -105,6 +105,11 @@ public:
 
     Q_INVOKABLE void load();
     Q_INVOKABLE void saveValue(const QString& key, const QVariant& value);
+    Q_INVOKABLE QVariantList getKeybinds();
+    Q_INVOKABLE QString saveKeybind(const QString& oldKey, const QString& newKey, const QString& action, const QString& description, bool repeat, bool allowWhenLocked, const QString& hotkeyTitle);
+    Q_INVOKABLE QString deleteKeybind(const QString& key);
+    Q_INVOKABLE bool hasKeybindsBackup();
+    Q_INVOKABLE QString restoreKeybindsBackup();
 
     // Getters and Setters
     int gaps() const { return m_gaps; }

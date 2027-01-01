@@ -115,7 +115,7 @@ Region {
         y: panel ? panel.y + root.borderThickness : 0
         width: panel ? panel.width : 0
         height: panel ? panel.height : 0
-        radius: panel && panel.offsetScale < 1 ? root.extraLargeRounding : 0
+        radius: 0
         intersection: Intersection.Subtract
     }
 }

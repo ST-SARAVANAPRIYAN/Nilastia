@@ -25,63 +25,40 @@ PageBase {
                                           Colours.scheme === "vitesse" ||
                                           (Colours.scheme === "everforest" && Colours.flavour === "medium")
 
-    property bool enableTerm: true
-    property bool enableGtk: true
-    property bool enableQt: true
-    property bool enableChromium: true
-    property bool enableZed: true
-    property bool enableDiscord: true
-    property bool enableAlacritty: true
-    property bool enableKitty: true
-    property bool enableNeovim: true
-    property bool enableVSCode: true
-    property bool enableCursor: true
-    property bool enableAntigravity: true
-    property bool enableFirefox: true
-    property bool enableZen: true
-    property bool enableSpicetify: true
+    property bool showUninstalledApps: false
+
+    readonly property var allIntegrations: {
+        const list = themeStatusView.statusMap?.integrations;
+        return Array.isArray(list) ? list : [];
+    }
+
+    readonly property int uninstalledCount: {
+        let count = 0;
+        for (let i = 0; i < allIntegrations.length; i++) {
+            if (!allIntegrations[i].installed)
+                count++;
+        }
+        return count;
+    }
+
+    readonly property var integrationCategories: {
+        const groups = {};
+        const order = [];
+        for (let i = 0; i < allIntegrations.length; i++) {
+            const item = allIntegrations[i];
+            if (!item.installed && !root.showUninstalledApps)
+                continue;
+            const cat = item.category || "Other";
+            if (!groups[cat]) {
+                groups[cat] = [];
+                order.push(cat);
+            }
+            groups[cat].push(item);
+        }
+        return order.map(cat => ({ category: cat, items: groups[cat] }));
+    }
 
     resources: [
-        FileView {
-            id: cliConfigView
-            path: `${Paths.config}/cli.json`
-            watchChanges: true
-
-            function updateFlags() {
-                console.log("[Nilastia ColourSelect] updateFlags called, path=" + path + " text=[" + text() + "]");
-                try {
-                    const txt = text();
-                    if (!txt) {
-                        console.log("[Nilastia ColourSelect] cli.json text is empty");
-                        return;
-                    }
-                    const data = JSON.parse(txt);
-                    if (data && data.theme) {
-                        root.enableTerm = data.theme.enableTerm !== undefined ? data.theme.enableTerm : true;
-                        root.enableGtk = data.theme.enableGtk !== undefined ? data.theme.enableGtk : true;
-                        root.enableQt = data.theme.enableQt !== undefined ? data.theme.enableQt : true;
-                        root.enableChromium = data.theme.enableChromium !== undefined ? data.theme.enableChromium : true;
-                        root.enableZed = data.theme.enableZed !== undefined ? data.theme.enableZed : true;
-                        root.enableDiscord = data.theme.enableDiscord !== undefined ? data.theme.enableDiscord : true;
-                        root.enableAlacritty = data.theme.enableAlacritty !== undefined ? data.theme.enableAlacritty : true;
-                        root.enableKitty = data.theme.enableKitty !== undefined ? data.theme.enableKitty : true;
-                        root.enableNeovim = data.theme.enableNeovim !== undefined ? data.theme.enableNeovim : true;
-                        root.enableVSCode = data.theme.enableVSCode !== undefined ? data.theme.enableVSCode : true;
-                        root.enableCursor = data.theme.enableCursor !== undefined ? data.theme.enableCursor : true;
-                        root.enableAntigravity = data.theme.enableAntigravity !== undefined ? data.theme.enableAntigravity : true;
-                        root.enableFirefox = data.theme.enableFirefox !== undefined ? data.theme.enableFirefox : true;
-                        root.enableZen = data.theme.enableZen !== undefined ? data.theme.enableZen : true;
-                        root.enableSpicetify = data.theme.enableSpicetify !== undefined ? data.theme.enableSpicetify : true;
-                        console.log("[Nilastia ColourSelect] Flags updated: term=" + root.enableTerm + " gtk=" + root.enableGtk + " discord=" + root.enableDiscord);
-                    }
-                } catch (e) {
-                    console.log("[Nilastia ColourSelect] Failed to parse cli.json:", e);
-                }
-            }
-
-            onLoaded: updateFlags()
-            onFileChanged: updateFlags()
-        },
         FileView {
             id: themeStatusView
             path: `${Paths.state}/theme_status.json`
@@ -104,15 +81,18 @@ PageBase {
         }
     ]
 
+    onVisibleChanged: {
+        if (visible) {
+            Quickshell.execDetached(["nilastia", "theme", "status"]);
+        }
+    }
+
+    Component.onCompleted: {
+        Quickshell.execDetached(["nilastia", "theme", "status"]);
+    }
+
     function toggleThemeFlag(key, enabled) {
-        console.log("[Nilastia ColourSelect] toggleThemeFlag called: key=" + key + " enabled=" + enabled);
-        const cmd = [
-            "python3",
-            "-c",
-            `import json, os; p = os.path.expanduser('~/.config/nilastia/cli.json'); d = json.load(open(p)) if os.path.exists(p) else {}; d.setdefault('theme', {})['${key}'] = ${enabled ? "True" : "False"}; json.dump(d, open(p, 'w'), indent=4)`
-        ];
-        Quickshell.execDetached(cmd);
-        Quickshell.execDetached(["nilastia", "scheme", "set", "--notify"]);
+        Quickshell.execDetached(["nilastia", "theme", "toggle", key, enabled ? "true" : "false"]);
     }
 
     function getStatusText(key, defaultSubtext) {
@@ -526,188 +506,52 @@ PageBase {
             }
         }
 
-        SectionHeader {
-            text: qsTr("App Integrations: Terminals")
-        }
+        Repeater {
+            model: root.integrationCategories
 
-        ToggleRow {
-            first: true
-            text: qsTr("Active Shells (OSC)")
-            subtext: root.getStatusText("enableTerm", qsTr("Theme running terminal windows via dynamic OSC escape sequences"))
-            checked: root.enableTerm
-            onCheckedChanged: {
-                if (checked !== root.enableTerm) {
-                    root.toggleThemeFlag("enableTerm", checked);
+            delegate: ColumnLayout {
+                id: catCol
+                required property var modelData
+
+                Layout.fillWidth: true
+                spacing: Tokens.spacing.extraSmall / 2
+
+                SectionHeader {
+                    text: qsTr("App Integrations: %1").arg(catCol.modelData.category)
                 }
-            }
-        }
 
-        ToggleRow {
-            text: qsTr("Alacritty Configuration")
-            subtext: root.getStatusText("enableAlacritty", qsTr("Update Alacritty color settings configuration file"))
-            checked: root.enableAlacritty
-            onCheckedChanged: {
-                if (checked !== root.enableAlacritty) {
-                    root.toggleThemeFlag("enableAlacritty", checked);
-                }
-            }
-        }
+                Repeater {
+                    model: catCol.modelData.items
 
-        ToggleRow {
-            last: true
-            text: qsTr("Kitty Configuration")
-            subtext: root.getStatusText("enableKitty", qsTr("Apply colors to Kitty theme settings dynamically"))
-            checked: root.enableKitty
-            onCheckedChanged: {
-                if (checked !== root.enableKitty) {
-                    root.toggleThemeFlag("enableKitty", checked);
+                    delegate: ToggleRow {
+                        id: appToggle
+                        required property var modelData
+                        required property int index
+
+                        first: index === 0
+                        last: index === catCol.modelData.items.length - 1
+                        text: appToggle.modelData.label
+                        subtext: `${appToggle.modelData.description} (${appToggle.modelData.status})`
+                        checked: appToggle.modelData.enabled
+                        onToggled: root.toggleThemeFlag(appToggle.modelData.key, checked)
+                    }
                 }
             }
         }
 
         SectionHeader {
-            text: qsTr("App Integrations: IDEs & Editors")
+            visible: root.uninstalledCount > 0
+            text: qsTr("Integration Visibility")
         }
 
         ToggleRow {
+            visible: root.uninstalledCount > 0
             first: true
-            text: qsTr("VS Code")
-            subtext: root.getStatusText("enableVSCode", qsTr("Customize VS Code workspace panel and status bar colors"))
-            checked: root.enableVSCode
-            onCheckedChanged: {
-                if (checked !== root.enableVSCode) {
-                    root.toggleThemeFlag("enableVSCode", checked);
-                }
-            }
-        }
-
-        ToggleRow {
-            text: qsTr("Cursor Editor")
-            subtext: root.getStatusText("enableCursor", qsTr("Apply color theme configuration to Cursor AI editor"))
-            checked: root.enableCursor
-            onCheckedChanged: {
-                if (checked !== root.enableCursor) {
-                    root.toggleThemeFlag("enableCursor", checked);
-                }
-            }
-        }
-
-        ToggleRow {
-            text: qsTr("Antigravity IDE")
-            subtext: root.getStatusText("enableAntigravity", qsTr("Theme the Antigravity IDE workspace and windows"))
-            checked: root.enableAntigravity
-            onCheckedChanged: {
-                if (checked !== root.enableAntigravity) {
-                    root.toggleThemeFlag("enableAntigravity", checked);
-                }
-            }
-        }
-
-        ToggleRow {
-            text: qsTr("Neovim (Lua)")
-            subtext: root.getStatusText("enableNeovim", qsTr("Write palette colors to nilastia_theme.lua config"))
-            checked: root.enableNeovim
-            onCheckedChanged: {
-                if (checked !== root.enableNeovim) {
-                    root.toggleThemeFlag("enableNeovim", checked);
-                }
-            }
-        }
-
-        ToggleRow {
             last: true
-            text: qsTr("Zed Editor")
-            subtext: root.getStatusText("enableZed", qsTr("Automatically theme the Zed editor workspace"))
-            checked: root.enableZed
-            onCheckedChanged: {
-                if (checked !== root.enableZed) {
-                    root.toggleThemeFlag("enableZed", checked);
-                }
-            }
-        }
-
-        SectionHeader {
-            text: qsTr("App Integrations: Web Browsers")
-        }
-
-        ToggleRow {
-            first: true
-            text: qsTr("Chromium (Brave, Chrome)")
-            subtext: root.getStatusText("enableChromium", qsTr("Apply color scheme frame policies to Chromium browsers"))
-            checked: root.enableChromium
-            onCheckedChanged: {
-                if (checked !== root.enableChromium) {
-                    root.toggleThemeFlag("enableChromium", checked);
-                }
-            }
-        }
-
-        ToggleRow {
-            text: qsTr("Firefox styles")
-            subtext: root.getStatusText("enableFirefox", qsTr("Apply userChrome.css colors to Firefox profiles"))
-            checked: root.enableFirefox
-            onCheckedChanged: {
-                if (checked !== root.enableFirefox) {
-                    root.toggleThemeFlag("enableFirefox", checked);
-                }
-            }
-        }
-
-        ToggleRow {
-            last: true
-            text: qsTr("Zen Browser")
-            subtext: root.getStatusText("enableZen", qsTr("Apply userChrome.css colors to Zen Browser profiles"))
-            checked: root.enableZen
-            onCheckedChanged: {
-                if (checked !== root.enableZen) {
-                    root.toggleThemeFlag("enableZen", checked);
-                }
-            }
-        }
-
-        SectionHeader {
-            text: qsTr("App Integrations: System & Others")
-        }
-
-        ToggleRow {
-            first: true
-            text: qsTr("GTK & Qt Applications")
-            subtext: root.getStatusText("enableGtk", qsTr("Align theme of core system application interfaces"))
-            checked: root.enableGtk && root.enableQt
-            onCheckedChanged: {
-                if (checked !== (root.enableGtk && root.enableQt)) {
-                    const cmd = [
-                        "python3",
-                        "-c",
-                        `import json, os; p = os.path.expanduser('~/.config/nilastia/cli.json'); d = json.load(open(p)) if os.path.exists(p) else {}; d.setdefault('theme', {})['enableGtk'] = ${checked ? "True" : "False"}; d['theme']['enableQt'] = ${checked ? "True" : "False"}; json.dump(d, open(p, 'w'), indent=4)`
-                    ];
-                    Quickshell.execDetached(cmd);
-                    Quickshell.execDetached(["nilastia", "scheme", "set", "--notify"]);
-                }
-            }
-        }
-
-        ToggleRow {
-            text: qsTr("Discord Integration")
-            subtext: root.getStatusText("enableDiscord", qsTr("Theme Discord desktop client UI custom stylesheets"))
-            checked: root.enableDiscord
-            onCheckedChanged: {
-                if (checked !== root.enableDiscord) {
-                    root.toggleThemeFlag("enableDiscord", checked);
-                }
-            }
-        }
-
-        ToggleRow {
-            last: true
-            text: qsTr("Spotify (Spicetify)")
-            subtext: root.getStatusText("enableSpicetify", qsTr("Apply color styles to Spicetify Spotify client"))
-            checked: root.enableSpicetify
-            onCheckedChanged: {
-                if (checked !== root.enableSpicetify) {
-                    root.toggleThemeFlag("enableSpicetify", checked);
-                }
-            }
+            text: qsTr("Show uninstalled apps (%1)").arg(root.uninstalledCount)
+            subtext: qsTr("Display integrations for applications not currently detected on this system")
+            checked: root.showUninstalledApps
+            onToggled: root.showUninstalledApps = checked
         }
     }
 }

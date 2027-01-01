@@ -169,6 +169,11 @@ enum Commands {
     Tui,
     /// Lock the screen
     Lock,
+    /// Manage colour scheme & app integrations
+    Theme {
+        #[command(subcommand)]
+        sub: ThemeCommands,
+    },
     /// Natural-language configuration
     Config {
         #[command(subcommand)]
@@ -222,6 +227,19 @@ enum BackupAction {
     Create,
     List,
     Restore,
+}
+
+#[derive(Subcommand)]
+enum ThemeCommands {
+    /// Scan installed apps and update theme_status.json
+    Status,
+    /// Re-apply the current scheme to all enabled app integrations
+    Apply,
+    /// Enable or disable an app integration and re-apply
+    Toggle {
+        key: String,
+        enabled: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -359,6 +377,14 @@ fn main() {
         Some(Commands::Doctor) => commands::doctor::run(),
         Some(Commands::Uninstall) => commands::uninstall::run(),
         Some(Commands::Tui) => commands::tui::run(),
+        Some(Commands::Theme { sub }) => match sub {
+            ThemeCommands::Status => theme::refresh_status_cli(),
+            ThemeCommands::Apply => theme::reapply_current(),
+            ThemeCommands::Toggle { key, enabled } => {
+                let on = matches!(enabled.to_lowercase().as_str(), "true" | "1" | "on" | "yes");
+                theme::toggle_flag(&key, on);
+            }
+        },
         Some(Commands::Config { sub }) => {
             let query = match sub {
                 Some(ConfigCommands::Ask { query, .. }) => query,
