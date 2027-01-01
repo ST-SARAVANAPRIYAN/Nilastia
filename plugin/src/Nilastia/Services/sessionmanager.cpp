@@ -1,5 +1,6 @@
 #include "sessionmanager.hpp"
 
+#include <QtCore/qprocess.h>
 #include <QtDBus/qdbusconnection.h>
 #include <QtDBus/qdbuserror.h>
 #include <QtDBus/qdbusmessage.h>
@@ -87,7 +88,19 @@ bool SessionManager::exec(const QStringList& command) {
 }
 
 void SessionManager::logout() {
-    callSession("Terminate");
+    // Quit Niri cleanly first so niri-session exits before greetd respawns (avoids "niri is already running")
+    const bool launched = QProcess::startDetached(
+        QStringLiteral("sh"),
+        {
+            QStringLiteral("-c"),
+            QStringLiteral(
+                "niri msg action quit --skip-confirmation >/dev/null 2>&1 || true; "
+                "sleep 0.3; "
+                "systemctl --user stop niri.service niri-nilastia-shell.service graphical-session.target >/dev/null 2>&1 || true"),
+        });
+    if (!launched) {
+        callSession("Terminate");
+    }
 }
 
 void SessionManager::suspend() {

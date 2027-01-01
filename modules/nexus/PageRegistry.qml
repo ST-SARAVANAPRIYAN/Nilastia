@@ -193,6 +193,7 @@ QtObject {
         { title: qsTr("Notifications & DND"), path: qsTr("Panels › Notifications"), icon: "notifications", pageIdx: 8, subPageIdx: 4, target: "Notifications", keywords: ["notifications", "sidebar", "dnd", "do not disturb"] },
         { title: qsTr("Volume & Brightness OSD"), path: qsTr("Panels › Volume & Brightness"), icon: "volume_up", pageIdx: 8, subPageIdx: 11, target: "OSD", keywords: ["osd", "volume", "brightness", "overlay"] },
         { title: qsTr("Utilities panel"), path: qsTr("Panels › Utilities"), icon: "construction", pageIdx: 8, subPageIdx: 5, target: "Utilities", keywords: ["utilities", "recorder", "screenshot"] },
+        { title: qsTr("Confirm session actions"), path: qsTr("Panels › Session"), icon: "power_settings_new", pageIdx: 8, subPageIdx: 12, target: "Confirm session actions", keywords: ["session", "logout", "sign out", "shutdown", "reboot", "confirm", "confirmation"] },
 
         // Apps, Services, Language (pageIdx: 9, 10, 11)
         { title: qsTr("Default apps & favourites"), path: qsTr("Apps"), icon: "apps", pageIdx: 9, subPageIdx: 0, target: "Default", keywords: ["default apps", "terminal", "browser", "favourites", "hidden"] },

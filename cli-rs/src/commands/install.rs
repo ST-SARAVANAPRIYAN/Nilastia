@@ -315,9 +315,12 @@ fn deploy_niri(root: &Path) {
 fn setup_systemd(root: &Path) {
     let sys_dir = config_dir().join("systemd/user");
     let _ = fs::create_dir_all(&sys_dir);
-    let service_src = root.join("extras/systemd/niri-nilastia-shell.service");
+    let service_src = root.join("extras/niri-nilastia-shell.service");
     if service_src.is_file() {
-        let _ = fs::copy(&service_src, sys_dir.join("niri-nilastia-shell.service"));
+        if let Ok(content) = fs::read_to_string(&service_src) {
+            let rendered = content.replace("@REPO_ROOT@", &root.to_string_lossy());
+            let _ = fs::write(sys_dir.join("niri-nilastia-shell.service"), rendered);
+        }
     }
     let desktop_src = root.join("assets/nilastia-nexus.desktop");
     if desktop_src.is_file() {

@@ -7,13 +7,13 @@
 // Tip: use spawn-sh-at-startup for shell pipelines or variable expansion.
 // ─────────────────────────────────────────────────────────────────────────────
 
+// Start Nilastia Shell immediately and concurrently with Niri (no sleep delay)
+spawn-at-startup "systemctl" "--user" "start" "--no-block" "niri-nilastia-shell.service"
+
 // Clipboard history: wl-paste watches the clipboard and cliphist stores it.
 spawn-at-startup "bash" "-c" "command -v cliphist >/dev/null 2>&1 && wl-paste --type text --watch cliphist store &"
 spawn-at-startup "bash" "-c" "command -v cliphist >/dev/null 2>&1 && wl-paste --type image --watch cliphist store &"
 
 // Polkit authentication agent (polkit-gnome, installed by Nilastia)
-spawn-at-startup "bash" "-c" "for p in /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 /usr/libexec/polkit-gnome-authentication-agent-1; do [ -x \"$p\" ] && exec \"$p\"; done"
-
-// Ensure Nilastia Shell starts even if Niri was launched without niri.service
-spawn-at-startup "bash" "-c" "sleep 0.5; systemctl --user is-active --quiet niri-nilastia-shell.service || systemctl --user start niri-nilastia-shell.service || true"
+spawn-at-startup "bash" "-c" "for p in /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 /usr/libexec/polkit-gnome/polkit-gnome-authentication-agent-1; do [ -x \"$p\" ] && exec \"$p\"; done"
 

@@ -188,6 +188,9 @@ QtObject {
                 Component {
                     OsdPanel {}
                 }
+                Component {
+                    SessionPanel {}
+                }
             }
         },
         Component {

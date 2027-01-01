@@ -1,8 +1,7 @@
 [Unit]
 Description=niri-nilastia-shell Quickshell Desktop Environment
 PartOf=graphical-session.target
-After=graphical-session.target
-Requisite=graphical-session.target
+After=niri.service
 StartLimitIntervalSec=30
 StartLimitBurst=3
 

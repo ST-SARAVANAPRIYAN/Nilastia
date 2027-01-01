@@ -75,11 +75,18 @@ PageBase {
         }
 
         NavRow {
-            last: true
             icon: "construction"
             text: qsTr("Utilities")
             subtext: root.getModeSubtext(Config.utilities.enabled, Config.utilities.revealMode, "hover")
             onClicked: root.nState.openSubPage(5)
+        }
+
+        NavRow {
+            last: true
+            icon: "power_settings_new"
+            text: qsTr("Session")
+            subtext: Config.session.confirmActions ? qsTr("Confirmation enabled") : qsTr("Instant actions")
+            onClicked: root.nState.openSubPage(12)
         }
     }
 }
