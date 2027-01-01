@@ -41,7 +41,14 @@ Item {
                 component: desktopWallpaper
             }
 
+            ShellState.ComponentRef {
+                screen: wallpaperWin.screen
+                slot: "lockedClockItem"
+                component: lockedClockLoader
+            }
+
             Item {
+                id: wallpaperRoot
                 anchors.fill: parent
 
                 Loader {
@@ -54,8 +61,102 @@ Item {
                     sourceComponent: Wallpaper {}
                 }
 
+                // When clock position is locked, render clock + depth cutout inside wallpaperWin
+                // (WlrLayer.Background with place-within-backdrop true) so they stay stationary
+                // with the wallpaper when scrolling workspaces.
+                Loader {
+                    id: lockedClockLoader
+                    z: 1
+
+                    asynchronous: true
+                    active: Config.background.desktopClock.enabled && Time.clockLockPosition
+
+                    readonly property real actualX: x
+                    readonly property real actualY: y
+
+                    readonly property real defaultMargin: Tokens.padding.extraLargeIncreased
+                    readonly property real leftMargin: defaultMargin + Tokens.sizes.bar.innerWidth + Math.max(Tokens.padding.small, Config.border.thickness)
+
+                    width: item ? item.implicitWidth : 0
+                    height: item ? item.implicitHeight : 0
+
+                    opacity: Time.isStorageLoaded ? 1.0 : 0.0
+                    Behavior on opacity {
+                        Anim {
+                            type: Anim.DefaultEffects
+                        }
+                    }
+
+                    anchors.left: !Time.clockHasCustomPosition && Config.background.desktopClock.position.endsWith("left") ? parent.left : undefined
+                    anchors.right: !Time.clockHasCustomPosition && Config.background.desktopClock.position.endsWith("right") ? parent.right : undefined
+                    anchors.horizontalCenter: !Time.clockHasCustomPosition && (Config.background.desktopClock.position.endsWith("center") || Config.background.desktopClock.position === "center") ? parent.horizontalCenter : undefined
+
+                    anchors.top: !Time.clockHasCustomPosition && Config.background.desktopClock.position.startsWith("top") ? parent.top : undefined
+                    anchors.bottom: !Time.clockHasCustomPosition && Config.background.desktopClock.position.startsWith("bottom") ? parent.bottom : undefined
+                    anchors.verticalCenter: !Time.clockHasCustomPosition && (Config.background.desktopClock.position.startsWith("middle") || Config.background.desktopClock.position === "center") ? parent.verticalCenter : undefined
+
+                    anchors.leftMargin: leftMargin
+                    anchors.rightMargin: defaultMargin
+                    anchors.topMargin: defaultMargin
+                    anchors.bottomMargin: Math.max(defaultMargin, Config.border.thickness + 12)
+
+                    Binding on x {
+                        when: Time.clockHasCustomPosition
+                        value: Time.clockOffsetX
+                        restoreMode: Binding.RestoreBindingOrValue
+                    }
+
+                    Binding on y {
+                        when: Time.clockHasCustomPosition
+                        value: Time.clockOffsetY
+                        restoreMode: Binding.RestoreBindingOrValue
+                    }
+
+                    sourceComponent: DesktopClock {
+                        wallpaper: desktopWallpaper
+                        absX: lockedClockLoader.actualX
+                        absY: lockedClockLoader.actualY
+                    }
+                }
+
+                Image {
+                    id: lockedDepthForeground
+                    z: 2
+                    anchors.fill: parent
+                    visible: Config.background.depthEnabled && Config.background.depthForegroundPath !== "" && Time.clockLockPosition
+                    source: {
+                        if (!visible)
+                            return "";
+                        const p = Config.background.depthForegroundPath;
+                        return p.startsWith("file://") ? p : ("file://" + p);
+                    }
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    smooth: true
+                    cache: false
+                    transform: [
+                        Scale {
+                            origin.x: lockedDepthForeground.width / 2
+                            origin.y: lockedDepthForeground.height / 2
+                            xScale: Config.background.depthScale
+                            yScale: Config.background.depthScale
+                        },
+                        Translate {
+                            x: Config.background.depthOffsetX
+                            y: Config.background.depthOffsetY
+                        }
+                    ]
+                    opacity: Config.background.depthOpacity * (Time.isStorageLoaded ? 1.0 : 0.0)
+                    Behavior on opacity {
+                        Anim {
+                            type: Anim.DefaultEffects
+                        }
+                    }
+                }
+
                 Loader {
                     id: backdropLoader
+                    z: 3
 
                     asynchronous: true
                     anchors.fill: parent
@@ -118,6 +219,7 @@ Item {
                 // place-within-backdrop true so it stays static and singular across all workspaces!
                 ShaderEffect {
                     id: shellCutoutShadow
+                    z: 4
                     anchors.fill: parent
 
                     readonly property var rootWin: ShellState.componentsFor(wallpaperWin.screen)?.rootWindow
@@ -195,9 +297,10 @@ Item {
 
             Loader {
                 id: clockLoader
+                z: 1
 
                 asynchronous: true
-                active: Config.background.desktopClock.enabled
+                active: Config.background.desktopClock.enabled && !Time.clockLockPosition
 
                 readonly property real actualX: x
                 readonly property real actualY: y
@@ -244,6 +347,140 @@ Item {
                     wallpaper: behindClock
                     absX: clockLoader.actualX
                     absY: clockLoader.actualY
+                }
+            }
+
+            // Interactive hover-only pills on WlrLayer.Bottom when the clock is locked in wallpaperWin,
+            // so users can unlock/reposition or cycle clock colors directly on the desktop without
+            // the clock/foreground scrolling with workspaces.
+            Item {
+                id: lockedClockControls
+                z: 10
+
+                readonly property var lockedRef: ShellState.componentsFor(win.screen)?.lockedClockItem ?? null
+                visible: Config.background.desktopClock.enabled && Time.clockLockPosition && lockedRef !== null
+                x: lockedRef ? lockedRef.actualX : 0
+                y: lockedRef ? lockedRef.actualY : 0
+                width: lockedRef ? lockedRef.width : 0
+                height: lockedRef ? lockedRef.height : 0
+
+                MouseArea {
+                    id: lockedHoverArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.NoButton
+                }
+
+                Row {
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 6
+                    spacing: 6
+                    opacity: (lockedHoverArea.containsMouse || lockedColorBtn.containsMouse || lockedUnlockBtn.containsMouse) ? 0.92 : 0.0
+                    visible: opacity > 0
+
+                    Behavior on opacity {
+                        Anim {
+                            type: Anim.DefaultEffects
+                        }
+                    }
+
+                    StyledRect {
+                        width: 28
+                        height: 28
+                        radius: 14
+                        color: Colours.palette.m3surfaceContainerHigh
+
+                        MaterialIcon {
+                            anchors.centerIn: parent
+                            text: "palette"
+                            color: Colours.palette.m3primary
+                            fontStyle: Tokens.font.icon.small
+                        }
+
+                        MouseArea {
+                            id: lockedColorBtn
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                const modes = ["contrast", "white", "dark", "accent"];
+                                const labels = {
+                                    "contrast": qsTr("Auto Contrast"),
+                                    "white": qsTr("Crisp White"),
+                                    "dark": qsTr("Dark Ink"),
+                                    "accent": qsTr("Theme Accent")
+                                };
+                                const cur = (Config.background.desktopClock.colorMode || "contrast").toLowerCase();
+                                const idx = modes.indexOf(cur);
+                                const next = modes[(idx + 1) % modes.length];
+                                GlobalConfig.background.desktopClock.colorMode = next;
+                                if (typeof Toaster !== "undefined" && Toaster) {
+                                    Toaster.toast(qsTr("Clock Color"), labels[next] || next, "palette");
+                                }
+                            }
+                        }
+                    }
+
+                    StyledRect {
+                        width: 28
+                        height: 28
+                        radius: 14
+                        color: Colours.palette.m3surfaceContainerHigh
+
+                        MaterialIcon {
+                            anchors.centerIn: parent
+                            text: "lock"
+                            color: Colours.palette.m3outline
+                            fontStyle: Tokens.font.icon.small
+                        }
+
+                        MouseArea {
+                            id: lockedUnlockBtn
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                Time.clockLockPosition = false;
+                                Time.saveClockState();
+                            }
+                        }
+                    }
+                }
+            }
+
+            Image {
+                id: depthForeground
+                z: 2
+                anchors.fill: parent
+                visible: Config.background.depthEnabled && Config.background.depthForegroundPath !== "" && !Time.clockLockPosition
+                source: {
+                    if (!visible)
+                        return "";
+                    const p = Config.background.depthForegroundPath;
+                    return p.startsWith("file://") ? p : ("file://" + p);
+                }
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                smooth: true
+                cache: false
+                transform: [
+                    Scale {
+                        origin.x: depthForeground.width / 2
+                        origin.y: depthForeground.height / 2
+                        xScale: Config.background.depthScale
+                        yScale: Config.background.depthScale
+                    },
+                    Translate {
+                        x: Config.background.depthOffsetX
+                        y: Config.background.depthOffsetY
+                    }
+                ]
+                opacity: Config.background.depthOpacity * (Time.isStorageLoaded ? 1.0 : 0.0)
+                Behavior on opacity {
+                    Anim {
+                        type: Anim.DefaultEffects
+                    }
                 }
             }
         }

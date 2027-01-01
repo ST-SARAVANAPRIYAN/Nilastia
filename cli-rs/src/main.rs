@@ -1,4 +1,5 @@
 mod commands;
+mod depth;
 mod dots_state;
 mod hypr;
 mod io;
@@ -179,6 +180,11 @@ enum Commands {
         #[command(subcommand)]
         sub: Option<ConfigCommands>,
     },
+    /// Depth wallpaper foreground extraction & AI model manager
+    Depth {
+        #[command(subcommand)]
+        sub: DepthCommands,
+    },
 }
 
 #[derive(Subcommand)]
@@ -239,6 +245,31 @@ enum ThemeCommands {
     Toggle {
         key: String,
         enabled: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum DepthCommands {
+    /// List available AI cutout models and download status
+    Models {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Download ONNX Runtime and a depth cutout model
+    Download {
+        model: String,
+    },
+    /// Delete a downloaded depth cutout model
+    Delete {
+        model: String,
+    },
+    /// Extract foreground PNG from an image (defaults to current wallpaper)
+    Extract {
+        input: Option<String>,
+        #[arg(short, long, default_value = "rmbg-1.4-int8")]
+        model: String,
+        #[arg(short, long)]
+        output: Option<String>,
     },
 }
 
@@ -391,6 +422,19 @@ fn main() {
                 None => Vec::new(),
             };
             commands::config::run(query);
+        }
+        Some(Commands::Depth { sub }) => {
+            let code = match sub {
+                DepthCommands::Models { json } => depth::cmd_models(json),
+                DepthCommands::Download { model } => depth::cmd_download(&model),
+                DepthCommands::Delete { model } => depth::cmd_delete(&model),
+                DepthCommands::Extract {
+                    input,
+                    model,
+                    output,
+                } => depth::cmd_extract(input, &model, output),
+            };
+            std::process::exit(code);
         }
     }
 }

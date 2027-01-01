@@ -32,11 +32,13 @@ Searcher {
     }
 
     function setRandom(): void {
+        GlobalConfig.background.depthForegroundPath = "";
         Quickshell.execDetached(["nilastia", "wallpaper", "-r", ...smartArg]);
     }
 
     function setWallpaper(path: string): void {
         actualCurrent = path;
+        GlobalConfig.background.depthForegroundPath = "";
         Quickshell.execDetached(["nilastia", "wallpaper", "-f", path, ...smartArg]);
     }
 

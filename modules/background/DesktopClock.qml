@@ -18,10 +18,39 @@ Item {
     readonly property bool bgEnabled: Config.background.desktopClock.background.enabled
     readonly property bool blurEnabled: bgEnabled && Config.background.desktopClock.background.blur && !GameMode.enabled
     readonly property bool invertColors: Config.background.desktopClock.invertColors
+    readonly property string colorMode: Config.background.desktopClock.colorMode
     readonly property bool useLightSet: Colours.light ? !invertColors : invertColors
-    readonly property color safePrimary: useLightSet ? Colours.palette.m3primaryContainer : Colours.palette.m3primary
-    readonly property color safeSecondary: useLightSet ? Colours.palette.m3secondaryContainer : Colours.palette.m3secondary
-    readonly property color safeTertiary: useLightSet ? Colours.palette.m3tertiaryContainer : Colours.palette.m3tertiary
+    readonly property color safePrimary: {
+        if (colorMode === "white")
+            return "#FFFFFF";
+        if (colorMode === "dark")
+            return "#111318";
+        if (colorMode === "accent")
+            return useLightSet ? Colours.palette.m3primaryContainer : Colours.palette.m3primary;
+        // "contrast": high-legibility foreground subtly tinted with theme primary
+        const base = useLightSet ? "#111318" : "#FFFFFF";
+        return Qt.tint(base, Qt.alpha(Colours.palette.m3primary, 0.16));
+    }
+    readonly property color safeSecondary: {
+        if (colorMode === "white")
+            return Qt.rgba(1, 1, 1, 0.88);
+        if (colorMode === "dark")
+            return Qt.rgba(0.07, 0.08, 0.1, 0.84);
+        if (colorMode === "accent")
+            return useLightSet ? Colours.palette.m3secondaryContainer : Colours.palette.m3secondary;
+        const base = useLightSet ? "#1E222B" : "#F1F5F9";
+        return Qt.tint(base, Qt.alpha(Colours.palette.m3secondary, 0.16));
+    }
+    readonly property color safeTertiary: {
+        if (colorMode === "white")
+            return Qt.rgba(1, 1, 1, 0.78);
+        if (colorMode === "dark")
+            return Qt.rgba(0.07, 0.08, 0.1, 0.72);
+        if (colorMode === "accent")
+            return useLightSet ? Colours.palette.m3tertiaryContainer : Colours.palette.m3tertiary;
+        const base = useLightSet ? "#2B303C" : "#E2E8F0";
+        return Qt.tint(base, Qt.alpha(Colours.palette.m3tertiary, 0.16));
+    }
 
     implicitWidth: (styleLoader.item ? styleLoader.item.implicitWidth : 350) + (Tokens.padding.large * 4 * root.clockScale)
     implicitHeight: (styleLoader.item ? styleLoader.item.implicitHeight : 150) + (Tokens.padding.extraLargeIncreased * root.clockScale)
@@ -37,8 +66,10 @@ Item {
         layer.enabled: Config.background.desktopClock.shadow.enabled
         layer.effect: MultiEffect {
             shadowEnabled: true
-            shadowColor: Colours.palette.m3shadow
-            shadowOpacity: Config.background.desktopClock.shadow.opacity
+            shadowColor: root.colorMode === "dark" ? Qt.rgba(1, 1, 1, 0.35) : Qt.rgba(0, 0, 0, 0.85)
+            shadowOpacity: root.colorMode === "accent"
+                ? Config.background.desktopClock.shadow.opacity
+                : Math.max(Config.background.desktopClock.shadow.opacity, 0.82)
             shadowBlur: Config.background.desktopClock.shadow.blur
         }
 
@@ -125,17 +156,31 @@ Item {
         }
     }
 
-    // Top-right lock / unlock control pill
-    StyledRect {
-        id: lockPill
+    // Top-right color cycle + lock / unlock control pills
+    function cycleColorMode(): void {
+        const modes = ["contrast", "white", "dark", "accent"];
+        const labels = {
+            "contrast": qsTr("Auto Contrast"),
+            "white": qsTr("Crisp White"),
+            "dark": qsTr("Dark Ink"),
+            "accent": qsTr("Theme Accent")
+        };
+        const cur = (Config.background.desktopClock.colorMode || "contrast").toLowerCase();
+        const idx = modes.indexOf(cur);
+        const next = modes[(idx + 1) % modes.length];
+        GlobalConfig.background.desktopClock.colorMode = next;
+        if (typeof Toaster !== "undefined" && Toaster) {
+            Toaster.toast(qsTr("Clock Color"), labels[next] || next, "palette");
+        }
+    }
+
+    Row {
+        id: controlPills
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.margins: 6
-        width: 28
-        height: 28
-        radius: 14
-        color: Colours.palette.m3surfaceContainerHigh
-        opacity: (dragArea.containsMouse || lockBtnArea.containsMouse || !Time.clockLockPosition) ? 0.9 : 0.0
+        spacing: 6
+        opacity: (dragArea.containsMouse || lockBtnArea.containsMouse || colorBtnArea.containsMouse || !Time.clockLockPosition) ? 0.9 : 0.0
         visible: opacity > 0
         z: 10
 
@@ -145,26 +190,56 @@ Item {
             }
         }
 
-        MaterialIcon {
-            anchors.centerIn: parent
-            text: Time.clockLockPosition ? "lock" : "lock_open"
-            color: Time.clockLockPosition ? Colours.palette.m3outline : Colours.palette.m3primary
-            fontStyle: Tokens.font.icon.small
-        }
+        StyledRect {
+            width: 28
+            height: 28
+            radius: 14
+            color: Colours.palette.m3surfaceContainerHigh
 
-        MouseArea {
-            id: lockBtnArea
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-
-            onClicked: {
-                Time.clockLockPosition = !Time.clockLockPosition;
-                Time.saveClockState();
+            MaterialIcon {
+                anchors.centerIn: parent
+                text: "palette"
+                color: Colours.palette.m3primary
+                fontStyle: Tokens.font.icon.small
             }
 
-            onDoubleClicked: {
-                Time.resetClock();
+            MouseArea {
+                id: colorBtnArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.cycleColorMode()
+            }
+        }
+
+        StyledRect {
+            id: lockPill
+            width: 28
+            height: 28
+            radius: 14
+            color: Colours.palette.m3surfaceContainerHigh
+
+            MaterialIcon {
+                anchors.centerIn: parent
+                text: Time.clockLockPosition ? "lock" : "lock_open"
+                color: Time.clockLockPosition ? Colours.palette.m3outline : Colours.palette.m3primary
+                fontStyle: Tokens.font.icon.small
+            }
+
+            MouseArea {
+                id: lockBtnArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+
+                onClicked: {
+                    Time.clockLockPosition = !Time.clockLockPosition;
+                    Time.saveClockState();
+                }
+
+                onDoubleClicked: {
+                    Time.resetClock();
+                }
             }
         }
     }

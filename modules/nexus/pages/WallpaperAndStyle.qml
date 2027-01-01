@@ -57,6 +57,50 @@ PageBase {
         MenuItem { text: qsTr("Mirror Wave"); property int value: 1 }
     ]
 
+    readonly property list<MenuItem> clockColorModesList: [
+        MenuItem { text: qsTr("Auto Contrast (Recommended)"); property string value: "contrast" },
+        MenuItem { text: qsTr("Crisp White"); property string value: "white" },
+        MenuItem { text: qsTr("Dark Ink"); property string value: "dark" },
+        MenuItem { text: qsTr("Theme Accent"); property string value: "accent" }
+    ]
+
+    property var depthModels: []
+    property bool depthRuntimeReady: false
+    property bool depthBusy: false
+    property real depthProgress: -1
+    property string depthStage: ""
+    property string depthErrorMsg: ""
+    property var pendingDownloadModel: null
+
+    function refreshDepthModels(): void {
+        if (!depthModelsProc.running)
+            depthModelsProc.running = true;
+    }
+
+    function findDepthModelObj(id: string) {
+        for (let i = 0; i < root.depthModels.length; i++) {
+            if (root.depthModels[i].id === id)
+                return root.depthModels[i];
+        }
+        return null;
+    }
+
+    function startDepthExtract(modelId: string): void {
+        root.pendingDownloadModel = null;
+        root.depthBusy = true;
+        root.depthProgress = -1;
+        root.depthErrorMsg = "";
+        root.depthStage = qsTr("Preparing '%1'...").arg(modelId);
+        depthActionProc.mode = "extract";
+        depthActionProc.targetModel = modelId;
+        depthActionProc.outBuf = "";
+        depthActionProc.errBuf = "";
+        depthActionProc.command = ["nilastia", "depth", "extract", "--model", modelId];
+        depthActionProc.running = true;
+    }
+
+    Component.onCompleted: refreshDepthModels()
+
     function getTimeoutItem(list, val) {
         for (let i = 0; i < list.length; i++) {
             if (list[i].value === val) return list[i];
@@ -532,6 +576,25 @@ PageBase {
             }
         }
 
+        SelectRow {
+            visible: Config.background.desktopClock.enabled
+            label: qsTr("Clock color mode")
+            subtext: qsTr("Improve clock legibility over bright or colorful wallpapers")
+            menuItems: root.clockColorModesList
+            active: {
+                const mode = (Config.background.desktopClock.colorMode || "contrast").toLowerCase();
+                for (let i = 0; i < root.clockColorModesList.length; i++) {
+                    if (root.clockColorModesList[i].value === mode) {
+                        return root.clockColorModesList[i];
+                    }
+                }
+                return root.clockColorModesList[0];
+            }
+            onSelected: item => {
+                GlobalConfig.background.desktopClock.colorMode = item.value;
+            }
+        }
+
         ToggleRow {
             visible: Config.background.desktopClock.enabled
             text: qsTr("Lock clock position")
@@ -565,7 +628,368 @@ PageBase {
             }
         }
 
+        SectionHeader {
+            text: qsTr("Depth Wallpaper (Clock Behind Subject)")
+        }
+
         ToggleRow {
+            first: true
+            last: !Config.background.depthEnabled
+            text: qsTr("Foreground cutout layer")
+            subtext: Config.background.depthForegroundPath !== ""
+                ? Config.background.depthForegroundPath
+                : qsTr("Layer a transparent subject PNG in front of the desktop clock")
+            checked: Config.background.depthEnabled
+            onToggled: GlobalConfig.background.depthEnabled = checked
+        }
+
+        RowButton {
+            visible: Config.background.depthEnabled
+            text: qsTr("Import Foreground PNG")
+            subtext: qsTr("Choose a transparent PNG via system file picker (0 MB extra)")
+            icon: "image"
+            enabled: !root.depthBusy
+            onClicked: depthFgZenityProc.running = true
+        }
+
+        RowButton {
+            visible: Config.background.depthEnabled
+            last: Config.background.depthForegroundPath === "" && !root.depthBusy && root.pendingDownloadModel === null && root.depthErrorMsg === ""
+            text: root.depthBusy && depthActionProc.mode === "extract"
+                ? qsTr("Extracting Foreground...")
+                : qsTr("Auto-Extract from Current Wallpaper")
+            subtext: {
+                const m = root.findDepthModelObj(Config.background.depthModel);
+                if (m && !m.downloaded)
+                    return qsTr("Model '%1' (~%2 MB) — will ask before downloading").arg(m.name).arg(m.size_mb.toFixed(1));
+                return qsTr("Using cached AI model '%1'").arg(Config.background.depthModel);
+            }
+            icon: "auto_fix_high"
+            enabled: !root.depthBusy
+            onClicked: {
+                root.depthErrorMsg = "";
+                const m = root.findDepthModelObj(Config.background.depthModel);
+                if (m && !m.downloaded) {
+                    root.pendingDownloadModel = m;
+                } else {
+                    root.startDepthExtract(Config.background.depthModel);
+                }
+            }
+        }
+
+        RowButton {
+            visible: Config.background.depthEnabled && Config.background.depthForegroundPath !== ""
+            last: !root.depthBusy && root.pendingDownloadModel === null && root.depthErrorMsg === ""
+            text: qsTr("Clear Foreground Cutout")
+            subtext: qsTr("Remove the active foreground overlay")
+            icon: "delete_outline"
+            enabled: !root.depthBusy
+            onClicked: {
+                GlobalConfig.background.depthForegroundPath = "";
+                GlobalConfig.background.depthEnabled = false;
+                root.depthErrorMsg = "";
+                root.depthStage = "";
+            }
+        }
+
+        // Ask-before-download confirmation card
+        StyledRect {
+            visible: Config.background.depthEnabled && root.pendingDownloadModel !== null && !root.depthBusy
+            Layout.fillWidth: true
+            implicitHeight: askCol.implicitHeight + Tokens.padding.medium * 2
+            radius: Tokens.rounding.large
+            color: Colours.palette.m3surfaceContainerHigh
+
+            ColumnLayout {
+                id: askCol
+                anchors.fill: parent
+                anchors.margins: Tokens.padding.medium
+                spacing: Tokens.spacing.small
+
+                StyledText {
+                    Layout.fillWidth: true
+                    text: root.pendingDownloadModel
+                        ? qsTr("Download '%1' (~%2 MB)?").arg(root.pendingDownloadModel.name).arg(root.pendingDownloadModel.size_mb.toFixed(1))
+                        : ""
+                    font: Tokens.font.title.small
+                }
+
+                StyledText {
+                    Layout.fillWidth: true
+                    text: root.depthRuntimeReady
+                        ? qsTr("Cached locally for future wallpapers. You can delete it anytime below.")
+                        : qsTr("Also fetches ONNX Runtime (~15 MB) once. Cached locally for offline reuse.")
+                    font: Tokens.font.body.small
+                    color: Colours.palette.m3onSurfaceVariant
+                    wrapMode: Text.Wrap
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Tokens.spacing.small
+
+                    Item { Layout.fillWidth: true }
+
+                    TextButton {
+                        text: qsTr("Cancel")
+                        type: TextButton.Tonal
+                        isRound: true
+                        onClicked: root.pendingDownloadModel = null
+                    }
+
+                    IconTextButton {
+                        icon: "download"
+                        text: qsTr("Download & Extract")
+                        type: IconTextButton.Filled
+                        isRound: true
+                        onClicked: {
+                            if (root.pendingDownloadModel)
+                                root.startDepthExtract(root.pendingDownloadModel.id);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Clean Progress Card
+        StyledRect {
+            visible: Config.background.depthEnabled && root.depthBusy
+            Layout.fillWidth: true
+            implicitHeight: progCol.implicitHeight + Tokens.padding.medium * 2
+            radius: Tokens.rounding.large
+            color: Colours.palette.m3surfaceContainerHigh
+
+            ColumnLayout {
+                id: progCol
+                anchors.fill: parent
+                anchors.margins: Tokens.padding.medium
+                spacing: Tokens.spacing.small
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Tokens.spacing.small
+
+                    LoadingIndicator {
+                        implicitSize: 22
+                    }
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: root.depthStage !== "" ? root.depthStage : qsTr("Working...")
+                        font: Tokens.font.body.small
+                        elide: Text.ElideRight
+                    }
+                }
+
+                StyledRect {
+                    visible: root.depthProgress >= 0
+                    Layout.fillWidth: true
+                    implicitHeight: 6
+                    radius: 3
+                    color: Colours.palette.m3surfaceContainerHighest
+
+                    StyledRect {
+                        width: parent.width * Math.max(0, Math.min(1, root.depthProgress))
+                        height: parent.height
+                        radius: 3
+                        color: Colours.palette.m3primary
+                    }
+                }
+            }
+        }
+
+        // Clean Error Banner
+        StyledRect {
+            visible: Config.background.depthEnabled && root.depthErrorMsg !== ""
+            Layout.fillWidth: true
+            implicitHeight: depthErrRow.implicitHeight + Tokens.padding.small * 2
+            radius: Tokens.rounding.medium
+            color: Colours.palette.m3errorContainer
+
+            RowLayout {
+                id: depthErrRow
+                anchors.fill: parent
+                anchors.margins: Tokens.padding.small
+                spacing: Tokens.spacing.small
+
+                StyledText {
+                    Layout.fillWidth: true
+                    text: root.depthErrorMsg
+                    font: Tokens.font.body.small
+                    color: Colours.palette.m3onErrorContainer
+                    wrapMode: Text.Wrap
+                }
+
+                IconButton {
+                    icon: "close"
+                    type: IconButton.Text
+                    isRound: true
+                    onClicked: root.depthErrorMsg = ""
+                }
+            }
+        }
+
+        // Foreground Cutout Adjustment Editor
+        SectionHeader {
+            visible: Config.background.depthEnabled && Config.background.depthForegroundPath !== ""
+            text: qsTr("Adjust Foreground Cutout")
+        }
+
+        SliderRow {
+            visible: Config.background.depthEnabled && Config.background.depthForegroundPath !== ""
+            first: true
+            icon: "zoom_in"
+            label: qsTr("Scale")
+            valueLabel: `${Math.round(Config.background.depthScale * 100)}%`
+            value: Math.max(0, Math.min(1, (Config.background.depthScale - 0.5) / 1.5))
+            onMoved: v => GlobalConfig.background.depthScale = 0.5 + v * 1.5
+        }
+
+        SliderRow {
+            visible: Config.background.depthEnabled && Config.background.depthForegroundPath !== ""
+            icon: "swap_horiz"
+            label: qsTr("Horizontal offset")
+            valueLabel: `${Math.round(Config.background.depthOffsetX)} px`
+            value: Math.max(0, Math.min(1, (Config.background.depthOffsetX + 500) / 1000))
+            onMoved: v => GlobalConfig.background.depthOffsetX = Math.round((v - 0.5) * 1000)
+        }
+
+        SliderRow {
+            visible: Config.background.depthEnabled && Config.background.depthForegroundPath !== ""
+            icon: "swap_vert"
+            label: qsTr("Vertical offset")
+            valueLabel: `${Math.round(Config.background.depthOffsetY)} px`
+            value: Math.max(0, Math.min(1, (Config.background.depthOffsetY + 500) / 1000))
+            onMoved: v => GlobalConfig.background.depthOffsetY = Math.round((v - 0.5) * 1000)
+        }
+
+        SliderRow {
+            visible: Config.background.depthEnabled && Config.background.depthForegroundPath !== ""
+            icon: "opacity"
+            label: qsTr("Opacity")
+            valueLabel: `${Math.round(Config.background.depthOpacity * 100)}%`
+            value: Math.max(0, Math.min(1, Config.background.depthOpacity))
+            onMoved: v => GlobalConfig.background.depthOpacity = v
+        }
+
+        RowButton {
+            visible: Config.background.depthEnabled && Config.background.depthForegroundPath !== ""
+            last: true
+            text: qsTr("Reset Cutout Adjustments")
+            subtext: qsTr("Restore 100% scale, centered position, and full opacity")
+            icon: "restart_alt"
+            onClicked: {
+                GlobalConfig.background.depthScale = 1.0;
+                GlobalConfig.background.depthOffsetX = 0.0;
+                GlobalConfig.background.depthOffsetY = 0.0;
+                GlobalConfig.background.depthOpacity = 1.0;
+            }
+        }
+
+        SectionHeader {
+            visible: Config.background.depthEnabled
+            text: qsTr("AI Extraction Models (Optional Downloads)")
+        }
+
+        Repeater {
+            model: Config.background.depthEnabled ? root.depthModels : []
+
+            delegate: ConnectedRect {
+                id: modelRow
+                required property var modelData
+                required property int index
+
+                Layout.fillWidth: true
+                first: index === 0
+                last: index === root.depthModels.length - 1
+                implicitHeight: modelRowLayout.implicitHeight + Tokens.padding.medium * 2
+
+                RowLayout {
+                    id: modelRowLayout
+                    anchors.fill: parent
+                    anchors.margins: Tokens.padding.medium
+                    anchors.leftMargin: Tokens.padding.largeIncreased
+                    anchors.rightMargin: Tokens.padding.largeIncreased
+                    spacing: Tokens.spacing.small
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: `${modelRow.modelData.name} • ${modelRow.modelData.size_mb.toFixed(1)} MB (${modelRow.modelData.license})`
+                            font: Tokens.font.body.small
+                            elide: Text.ElideRight
+                        }
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: modelRow.modelData.description
+                            font: Tokens.font.body.extraSmall
+                            color: Colours.palette.m3onSurfaceVariant
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    TextButton {
+                        text: Config.background.depthModel === modelRow.modelData.id ? qsTr("Selected") : qsTr("Use")
+                        type: Config.background.depthModel === modelRow.modelData.id ? TextButton.Filled : TextButton.Tonal
+                        isRound: true
+                        enabled: !root.depthBusy
+                        onClicked: GlobalConfig.background.depthModel = modelRow.modelData.id
+                    }
+
+                    IconButton {
+                        visible: !modelRow.modelData.downloaded
+                        icon: "download"
+                        type: IconButton.Tonal
+                        isRound: true
+                        enabled: !root.depthBusy
+                        onClicked: {
+                            root.depthBusy = true;
+                            root.depthProgress = -1;
+                            root.depthErrorMsg = "";
+                            root.pendingDownloadModel = null;
+                            root.depthStage = qsTr("Downloading %1 (~%2 MB)...").arg(modelRow.modelData.name).arg(modelRow.modelData.size_mb.toFixed(1));
+                            depthActionProc.mode = "download";
+                            depthActionProc.targetModel = modelRow.modelData.id;
+                            depthActionProc.outBuf = "";
+                            depthActionProc.errBuf = "";
+                            depthActionProc.command = ["nilastia", "depth", "download", modelRow.modelData.id];
+                            depthActionProc.running = true;
+                        }
+                    }
+
+                    IconButton {
+                        visible: modelRow.modelData.downloaded
+                        icon: "delete"
+                        type: IconButton.Tonal
+                        isRound: true
+                        enabled: !root.depthBusy
+                        onClicked: {
+                            root.depthBusy = true;
+                            root.depthProgress = -1;
+                            root.depthErrorMsg = "";
+                            root.depthStage = qsTr("Removing %1...").arg(modelRow.modelData.name);
+                            depthActionProc.mode = "delete";
+                            depthActionProc.targetModel = modelRow.modelData.id;
+                            depthActionProc.outBuf = "";
+                            depthActionProc.errBuf = "";
+                            depthActionProc.command = ["nilastia", "depth", "delete", modelRow.modelData.id];
+                            depthActionProc.running = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        SectionHeader {
+            text: qsTr("Visualiser")
+        }
+
+        ToggleRow {
+            first: true
             last: !Config.background.visualiser.enabled
             text: qsTr("Audio visualiser")
             subtext: qsTr("Show an interactive audio visualiser on the desktop background")
@@ -596,6 +1020,98 @@ PageBase {
             subtext: qsTr("Configure screen lock timeout, display power-off, suspend, and gaming rules")
             icon: "lock"
             onClicked: root.nState.openSubPage(4)
+        }
+
+        Item {
+            visible: false
+            Layout.preferredWidth: 0
+            Layout.preferredHeight: 0
+
+            Process {
+                id: depthModelsProc
+                command: ["nilastia", "depth", "models", "--json"]
+                stdout: StdioCollector {
+                    onStreamFinished: {
+                        try {
+                            const parsed = JSON.parse(text.trim());
+                            root.depthRuntimeReady = parsed.runtime_ready === true;
+                            root.depthModels = parsed.models || [];
+                        } catch (e) {}
+                    }
+                }
+            }
+
+            Process {
+                id: depthActionProc
+                property string mode: ""
+                property string targetModel: ""
+                property string outBuf: ""
+                property string errBuf: ""
+
+                stdout: StdioCollector {
+                    onStreamFinished: depthActionProc.outBuf = text.trim()
+                }
+                stderr: SplitParser {
+                    onRead: data => {
+                        const line = data.trim();
+                        if (line.startsWith("PROGRESS ")) {
+                            const parts = line.split(" ");
+                            if (parts.length >= 4) {
+                                const pct = parseInt(parts[1], 10);
+                                if (!isNaN(pct)) {
+                                    root.depthProgress = pct / 100.0;
+                                    root.depthStage = qsTr("Downloading %1% (%2 / %3 MB)").arg(pct).arg(parts[2]).arg(parts[3]);
+                                }
+                            }
+                        } else if (line.startsWith("STAGE ")) {
+                            root.depthProgress = -1;
+                            root.depthStage = line.slice(6);
+                        } else if (line.length > 0) {
+                            depthActionProc.errBuf = depthActionProc.errBuf ? (depthActionProc.errBuf + "\n" + line) : line;
+                        }
+                    }
+                }
+                onExited: (exitCode, exitStatus) => {
+                    root.depthBusy = false;
+                    root.depthProgress = -1;
+                    root.depthStage = "";
+                    if (exitCode === 0) {
+                        if (depthActionProc.mode === "extract" && depthActionProc.outBuf !== "") {
+                            GlobalConfig.background.depthForegroundPath = depthActionProc.outBuf;
+                            GlobalConfig.background.depthEnabled = true;
+                            if (typeof Toaster !== "undefined" && Toaster) {
+                                Toaster.toast(qsTr("Depth Wallpaper Ready"), qsTr("Foreground cutout applied"), "layers");
+                            }
+                        } else if (depthActionProc.mode === "download") {
+                            GlobalConfig.background.depthModel = depthActionProc.targetModel;
+                            if (typeof Toaster !== "undefined" && Toaster) {
+                                Toaster.toast(qsTr("Model Downloaded"), depthActionProc.targetModel, "download_done");
+                            }
+                        }
+                    } else {
+                        root.depthErrorMsg = depthActionProc.errBuf || qsTr("Depth operation failed (exit %1)").arg(exitCode);
+                    }
+                    root.refreshDepthModels();
+                }
+            }
+
+            Process {
+                id: depthFgZenityProc
+                command: ["zenity", "--file-selection", "--title=Select Foreground Cutout PNG", "--file-filter=Transparent Images | *.png *.webp"]
+                stdout: StdioCollector {
+                    id: depthFgCollector
+                }
+                onExited: (exitCode, exitStatus) => {
+                    if (exitCode === 0) {
+                        const chosen = depthFgCollector.text.trim();
+                        if (chosen) {
+                            GlobalConfig.background.depthForegroundPath = chosen;
+                            GlobalConfig.background.depthEnabled = true;
+                            root.depthErrorMsg = "";
+                        }
+                    }
+                }
+            }
         }
     }
 }

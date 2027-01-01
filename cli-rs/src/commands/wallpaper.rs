@@ -195,6 +195,31 @@ fn convert_gif(wall: &Path) -> PathBuf {
     output_path
 }
 
+fn convert_video(wall: &Path) -> PathBuf {
+    let hash = compute_hash(wall).unwrap_or_else(|_| "video".into());
+    let output_path = wallpapers_cache_dir().join(hash).join("first_frame.png");
+    if !output_path.exists() {
+        if let Some(p) = output_path.parent() {
+            let _ = fs::create_dir_all(p);
+        }
+        let wall_str = wall.to_string_lossy();
+        let out_str = output_path.to_string_lossy();
+        // Try 1s into the video first to avoid black fade-in frames, then fall back to frame 0
+        let ok = Command::new("ffmpeg")
+            .args(["-y", "-loglevel", "error", "-ss", "00:00:01", "-i", &wall_str, "-frames:v", "1", &out_str])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+            && output_path.exists();
+        if !ok {
+            let _ = Command::new("ffmpeg")
+                .args(["-y", "-loglevel", "error", "-i", &wall_str, "-frames:v", "1", &out_str])
+                .status();
+        }
+    }
+    output_path
+}
+
 fn set_wallpaper(wall_in: &Path, no_smart: bool) -> Result<(), String> {
     let wall = fs::canonicalize(wall_in).map_err(|_| format!("\"{}\" is not a valid image", wall_in.display()))?;
     if !is_valid_image(&wall) {
@@ -202,8 +227,11 @@ fn set_wallpaper(wall_in: &Path, no_smart: bool) -> Result<(), String> {
     }
 
     let mut wall_cache = wall.clone();
-    if wall.extension().and_then(|e| e.to_str()).map(|s| s.eq_ignore_ascii_case("gif")).unwrap_or(false) {
+    let ext = wall.extension().and_then(|e| e.to_str()).map(|s| s.to_lowercase()).unwrap_or_default();
+    if ext == "gif" {
         wall_cache = convert_gif(&wall);
+    } else if matches!(ext.as_str(), "mp4" | "webm" | "mkv" | "mov") {
+        wall_cache = convert_video(&wall);
     }
 
     let is_static = wall_cache

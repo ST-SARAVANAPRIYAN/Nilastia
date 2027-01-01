@@ -40,7 +40,7 @@ PageBase {
                 shapeMorph: true
                 horizontalPadding: Tokens.padding.extraLarge
                 verticalPadding: Tokens.padding.medium
-                onClicked: wallPicker.open()
+                onClicked: zenityPicker.running = true
             }
 
             IconTextButton {
@@ -177,14 +177,22 @@ PageBase {
     }
 
     resources: [
-        FileDialog {
-            id: wallPicker
-            title: qsTr("Select Wallpaper")
-            filterLabel: qsTr("Supported Wallpaper Files")
-            filters: ["jpg", "jpeg", "png", "webp", "gif", "mp4", "webm", "mkv"]
-            onAccepted: path => {
-                Wallpapers.setWallpaper(path);
-                root.nState.closeSubPage();
+        Process {
+            id: zenityPicker
+            command: ["zenity", "--file-selection", "--title=Select Wallpaper", "--file-filter=Wallpaper Files | *.jpg *.jpeg *.png *.webp *.gif *.mp4 *.webm *.mkv *.mov"]
+
+            onExited: (exitCode, exitStatus) => {
+                if (exitCode === 0) {
+                    const chosenPath = collector.text.trim();
+                    if (chosenPath) {
+                        Wallpapers.setWallpaper(chosenPath);
+                        root.nState.closeSubPage();
+                    }
+                }
+            }
+
+            stdout: StdioCollector {
+                id: collector
             }
         }
     ]

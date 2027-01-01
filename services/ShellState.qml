@@ -78,6 +78,7 @@ Singleton {
 
         property var background
         property var wallpaperItem
+        property var lockedClockItem
         property var rootWindow
         property var interactionWrapper
         property var bar
