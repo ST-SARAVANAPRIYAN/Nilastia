@@ -42,6 +42,8 @@ class DesktopClock : public ConfigObject {
     CONFIG_PROPERTY(bool, invertColors, false)
     CONFIG_PROPERTY(QString, colorMode, QStringLiteral("contrast"))
     CONFIG_PROPERTY(QString, style, QStringLiteral("default"))
+    CONFIG_PROPERTY(bool, showWeather, true)
+    CONFIG_PROPERTY(bool, showDate, true)
     CONFIG_SUBOBJECT(DesktopClockBackground, background)
     CONFIG_SUBOBJECT(DesktopClockShadow, shadow)
 

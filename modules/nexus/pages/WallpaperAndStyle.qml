@@ -14,6 +14,7 @@ import qs.services
 import qs.utils
 import qs.modules.nexus.common
 import "../../background"
+import "wallandstyle"
 
 PageBase {
     id: root
@@ -557,23 +558,8 @@ PageBase {
             onToggled: GlobalConfig.background.desktopClock.enabled = checked
         }
 
-        SelectRow {
+        ClockStyleGallery {
             visible: Config.background.desktopClock.enabled
-            label: qsTr("Clock style")
-            subtext: qsTr("Select layout style for the desktop wallpaper clock")
-            menuItems: root.clockStylesList
-            active: {
-                const style = Config.background.desktopClock.style.toLowerCase();
-                for (let i = 0; i < root.clockStylesList.length; i++) {
-                    if (root.clockStylesList[i].value === style) {
-                        return root.clockStylesList[i];
-                    }
-                }
-                return root.clockStylesList[0];
-            }
-            onSelected: item => {
-                GlobalConfig.background.desktopClock.style = item.value;
-            }
         }
 
         SelectRow {
@@ -616,6 +602,34 @@ PageBase {
             text: qsTr("Show AM/PM indicator")
             checked: Time.clockShowAmPm
             onToggled: Time.clockShowAmPm = checked
+        }
+
+        ToggleRow {
+            visible: Config.background.desktopClock.enabled
+            text: qsTr("Show weather on clock")
+            checked: Config.background.desktopClock.showWeather
+            onToggled: GlobalConfig.background.desktopClock.showWeather = checked
+        }
+
+        ToggleRow {
+            visible: Config.background.desktopClock.enabled
+            text: qsTr("Show date on clock")
+            checked: Config.background.desktopClock.showDate
+            onToggled: GlobalConfig.background.desktopClock.showDate = checked
+        }
+
+        ToggleRow {
+            visible: Config.background.desktopClock.enabled
+            text: qsTr("Clock drop shadow")
+            checked: Config.background.desktopClock.shadow.enabled
+            onToggled: GlobalConfig.background.desktopClock.shadow.enabled = checked
+        }
+
+        ToggleRow {
+            visible: Config.background.desktopClock.enabled
+            text: qsTr("Clock background plate")
+            checked: Config.background.desktopClock.background.enabled
+            onToggled: GlobalConfig.background.desktopClock.background.enabled = checked
         }
 
         RowButton {
@@ -926,7 +940,7 @@ PageBase {
                         StyledText {
                             Layout.fillWidth: true
                             text: modelRow.modelData.description
-                            font: Tokens.font.body.extraSmall
+                            font: Tokens.font.label.small
                             color: Colours.palette.m3onSurfaceVariant
                             elide: Text.ElideRight
                         }

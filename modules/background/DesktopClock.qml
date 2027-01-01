@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import Nilastia.Config
 import qs.components
 import qs.services
+import qs.utils
 
 Item {
     id: root
@@ -125,15 +126,28 @@ Item {
             asynchronous: true
 
             source: {
-                let s = Config.background.desktopClock.style.toLowerCase();
-                if (s === "pill") return "clocks/Pill.qml";
-                if (s === "minimal") return "clocks/Minimal.qml";
-                if (s === "analog") return "clocks/Analog.qml";
-                if (s === "flower") return "clocks/Flower.qml";
-                if (s === "clover") return "clocks/Clover.qml";
-                if (s === "stacked") return "clocks/Stacked.qml";
-                if (s === "bento") return "clocks/Bento.qml";
-                return "clocks/Default.qml";
+                const s = (Config.background.desktopClock.style || "default").toLowerCase();
+                if (s.startsWith("custom:")) {
+                    const name = Config.background.desktopClock.style.slice(7);
+                    return `file://${Paths.config}/clocks/${name}.qml`;
+                }
+                const builtIn = {
+                    "pill": "clocks/Pill.qml",
+                    "minimal": "clocks/Minimal.qml",
+                    "analog": "clocks/Analog.qml",
+                    "flower": "clocks/Flower.qml",
+                    "clover": "clocks/Clover.qml",
+                    "stacked": "clocks/Stacked.qml",
+                    "bento": "clocks/Bento.qml",
+                    "modern": "clocks/Modern.qml",
+                    "pixel": "clocks/Pixel.qml",
+                    "coloros": "clocks/ColorOS.qml",
+                    "nothing": "clocks/Nothing.qml",
+                    "editorial": "clocks/Editorial.qml",
+                    "accentsplit": "clocks/AccentSplit.qml",
+                    "fluid": "clocks/Fluid.qml"
+                };
+                return builtIn[s] || "clocks/Default.qml";
             }
         }
     }
