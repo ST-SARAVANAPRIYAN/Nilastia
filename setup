@@ -9,7 +9,7 @@ fi
 
 ensure_bootstrap_tools() {
     local missing=()
-    for tool in python3 git cmake; do
+    for tool in git cmake; do
         if ! command -v "$tool" >/dev/null 2>&1; then
             missing+=("$tool")
         fi
@@ -21,9 +21,9 @@ ensure_bootstrap_tools() {
 
     echo "Bootstrapping minimal tools (${missing[*]})..."
     if command -v pacman >/dev/null 2>&1; then
-        sudo pacman -S --needed --noconfirm python git cmake base-devel
+        sudo pacman -S --needed --noconfirm git cmake base-devel
     elif command -v dnf >/dev/null 2>&1; then
-        sudo dnf install -y python3 git cmake gcc-c++
+        sudo dnf install -y git cmake gcc-c++
     else
         echo "Error: Please install ${missing[*]} using your system package manager and re-run ./setup"
         exit 1

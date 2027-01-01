@@ -4,6 +4,23 @@ This document lists all system features that are confirmed working, along with t
 
 ---
 
+## 🦀 Rust CLI (`cli-rs/`)
+
+### What Works
+*   Full Rust port of `nilastia` in `cli-rs/` (`6.7 MB` release binary) using `clap`, `material-colors` v0.4.2, `image`, `ratatui`, `crossterm`, `ureq`, and `nix`.
+*   Removes `python-pillow` and `python-materialyoucolor` dependencies from `core_build`.
+*   `bin/nilastia` prefers local `cli-rs/target/release/nilastia`, then `~/.local/share/nilastia/bin/nilastia`, or auto-downloads `cli-latest` from GitHub Releases (with `cargo` and Python fallbacks).
+*   `.github/workflows/release-cli.yml` builds and publishes `nilastia-linux-x86_64` on `cli-rs/**` changes.
+
+### How to Test / Run
+```bash
+cd cli-rs && cargo build --release
+../bin/nilastia scheme get -n -f -m -v
+../bin/nilastia wallpaper
+```
+
+---
+
 ## 🔍 Launcher Unified Search & Nexus Updates/Plugins
 
 ### What Works

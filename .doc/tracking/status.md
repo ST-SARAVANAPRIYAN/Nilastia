@@ -8,7 +8,7 @@ This file tracks the active state of all Nilastia sub-projects and features to k
 
 | Component / Sub-project | Directory | Status | Notes |
 | :--- | :--- | :--- | :--- |
-| **CLI Utility (`nilastia`)** | `cli/` | 🟢 Working | Python CLI for schemes, wallpapers, presets, doctor. |
+| **CLI Utility (`nilastia`)** | `cli-rs/` | 🟢 Working | Ported to Rust (`cli-rs/target/release/nilastia`, 6.7 MB); CI auto-publishes `cli-latest` release binary. |
 | **Material You Generation** | `cli/src/nilastia/utils/` | 🟢 Working | Integrates `materialyoucolor` and `matugen` for shell schemes. |
 | **Dynamic Wallpapers** | `modules/background/` | 🟢 Working | Supports static images, GIFs, and video wallpapers (`.nilawall` parallax deprecated & removed). |
 | **Lock Screen UI** | `modules/lock/` | 🟢 Working | Unified layout containing Clock, Date, ProfilePic, and PasswordInput. |

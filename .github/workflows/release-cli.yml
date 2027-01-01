@@ -1,0 +1,43 @@
+name: Release Rust CLI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cli-rs/**'
+      - '.github/workflows/release-cli.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-x86_64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: cli-rs
+
+      - name: Build release binary
+        working-directory: cli-rs
+        run: cargo build --release --locked || cargo build --release
+
+      - name: Prepare release asset
+        run: |
+          cp cli-rs/target/release/nilastia nilastia-linux-x86_64
+          sha256sum nilastia-linux-x86_64 > nilastia-linux-x86_64.sha256
+
+      - name: Publish cli-latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: cli-latest
+          name: Nilastia Rust CLI (Latest)
+          prerelease: false
+          files: |
+            nilastia-linux-x86_64
+            nilastia-linux-x86_64.sha256

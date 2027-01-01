@@ -6,3 +6,5 @@ build/
 logs
 __pycache__/
 /qs
+# Rust CLI build artifacts
+cli-rs/target/

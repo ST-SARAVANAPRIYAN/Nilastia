@@ -1,0 +1,560 @@
+use std::collections::BTreeMap;
+use std::env;
+use std::fs::{self, File, OpenOptions};
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use regex::Regex;
+use serde_json::{json, Value};
+
+use crate::hypr::is_lua_config;
+use crate::io::which;
+use crate::paths::{
+    atomic_write, c_state_dir, config_dir, data_dir, get_config, home_dir, templates_dir,
+    theme_dir, user_templates_dir,
+};
+use crate::scheme::get_scheme;
+
+struct DynColour {
+    hex: String,
+    hexalpha: String,
+    rgb: String,
+    rgbalpha: String,
+}
+
+impl DynColour {
+    fn from_hex(hex_in: &str) -> Self {
+        let mut h = hex_in.trim_start_matches('#').to_string();
+        while h.len() < 8 {
+            h.push('f');
+        }
+        let r = u8::from_str_radix(&h[0..2], 16).unwrap_or(0);
+        let g = u8::from_str_radix(&h[2..4], 16).unwrap_or(0);
+        let b = u8::from_str_radix(&h[4..6], 16).unwrap_or(0);
+        let a = u8::from_str_radix(&h[6..8], 16).unwrap_or(255);
+        Self {
+            hex: h[0..6].to_string(),
+            hexalpha: h[0..8].to_string(),
+            rgb: format!("rgb({r},{g},{b})"),
+            rgbalpha: format!("rgba({r},{g},{b},{a})"),
+        }
+    }
+
+    fn field(&self, name: &str) -> Option<&str> {
+        match name {
+            "hex" => Some(&self.hex),
+            "hexalpha" => Some(&self.hexalpha),
+            "rgb" => Some(&self.rgb),
+            "rgbalpha" => Some(&self.rgbalpha),
+            _ => None,
+        }
+    }
+}
+
+fn gen_replace(colours: &BTreeMap<String, String>, template_path: &Path, with_hash: bool) -> Option<String> {
+    let mut out = fs::read_to_string(template_path).ok()?;
+    for (name, c) in colours {
+        let needle = format!("{{{{ ${name} }}}}");
+        let rep = if with_hash {
+            format!("#{c}")
+        } else {
+            c.clone()
+        };
+        out = out.replace(&needle, &rep);
+    }
+    Some(out)
+}
+
+fn gen_replace_dynamic(colours: &BTreeMap<String, String>, template_path: &Path, mode: &str) -> Option<String> {
+    let content = fs::read_to_string(template_path).ok()?;
+    let dyn_map: BTreeMap<String, DynColour> = colours
+        .iter()
+        .map(|(k, v)| (k.clone(), DynColour::from_hex(v)))
+        .collect();
+    let dot_re = Regex::new(r"\{\{((?:(?!\{\{|\}\}).)*)\}\}").unwrap();
+    let filled = dot_re.replace_all(&content, |caps: &regex::Captures| {
+        let raw = caps[1].trim();
+        let parts: Vec<&str> = raw.split('.').collect();
+        if parts.len() == 2 {
+            if let Some(dc) = dyn_map.get(parts[0]) {
+                if let Some(val) = dc.field(parts[1]) {
+                    return val.to_string();
+                }
+            }
+        }
+        caps[0].to_string()
+    });
+    let mode_re = Regex::new(r"\{\{\s*mode\s*\}\}").unwrap();
+    Some(mode_re.replace_all(&filled, mode).into_owned())
+}
+
+fn hex_to_ansi(c: &str, codes: &[u32]) -> String {
+    if c.len() < 6 {
+        return String::new();
+    }
+    let joined: Vec<String> = codes.iter().map(|n| n.to_string()).collect();
+    format!(
+        "\x1b]{};rgb:{}/{}/{}\x1b\\",
+        joined.join(";"),
+        &c[0..2],
+        &c[2..4],
+        &c[4..6]
+    )
+}
+
+fn gen_sequences(colours: &BTreeMap<String, String>) -> String {
+    let get = |k: &str| colours.get(k).map(String::as_str).unwrap_or("000000");
+    let mut seq = String::new();
+    seq.push_str(&hex_to_ansi(get("onSurface"), &[10]));
+    seq.push_str(&hex_to_ansi(get("surface"), &[11]));
+    seq.push_str(&hex_to_ansi(get("secondary"), &[12]));
+    seq.push_str(&hex_to_ansi(get("secondary"), &[17]));
+    for i in 0..16 {
+        let key = format!("term{i}");
+        seq.push_str(&hex_to_ansi(get(&key), &[4, i as u32]));
+    }
+    seq.push_str(&hex_to_ansi(get("primary"), &[4, 16]));
+    seq.push_str(&hex_to_ansi(get("secondary"), &[4, 17]));
+    seq.push_str(&hex_to_ansi(get("tertiary"), &[4, 18]));
+    seq
+}
+
+fn apply_terms(sequences: &str) {
+    let _ = atomic_write(&c_state_dir().join("sequences.txt"), sequences);
+    if let Ok(entries) = fs::read_dir("/dev/pts") {
+        for e in entries.flatten() {
+            if let Some(name) = e.file_name().to_str() {
+                if name.chars().all(|c| c.is_ascii_digit()) {
+                    if let Ok(mut f) = OpenOptions::new()
+                        .write(true)
+                        .custom_flags(nix::fcntl::OFlag::O_NONBLOCK.bits() | nix::fcntl::OFlag::O_NOCTTY.bits())
+                        .open(e.path())
+                    {
+                        let _ = f.write_all(sequences.as_bytes());
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn apply_hypr(colours: &BTreeMap<String, String>) {
+    if is_lua_config() {
+        let mut s = String::from("return {\n");
+        for (k, v) in colours {
+            s.push_str(&format!("  {k} = \"{v}\",\n"));
+        }
+        s.push('}');
+        let _ = atomic_write(&config_dir().join("hypr/scheme/current.lua"), &s);
+    } else {
+        let mut s = String::new();
+        for (k, v) in colours {
+            s.push_str(&format!("${k} = {v}\n"));
+        }
+        let _ = atomic_write(&config_dir().join("hypr/scheme/current.conf"), &s);
+    }
+}
+
+fn apply_discord(colours: &BTreeMap<String, String>) {
+    let tmp = env::temp_dir().join(format!("nilastia-sass-{}", std::process::id()));
+    let _ = fs::create_dir_all(&tmp);
+    let mut scss = String::new();
+    for (k, v) in colours {
+        scss.push_str(&format!("${k}: #{v};\n"));
+    }
+    let _ = fs::write(tmp.join("_colours.scss"), scss);
+    if let Ok(out) = Command::new("sass")
+        .arg("-I")
+        .arg(&tmp)
+        .arg(templates_dir().join("discord.scss"))
+        .output()
+    {
+        if out.status.success() {
+            let css = String::from_utf8_lossy(&out.stdout);
+            for client in ["Equicord", "Vencord", "BetterDiscord", "equibop", "vesktop", "legcord"] {
+                let _ = atomic_write(&config_dir().join(client).join("themes/caelestia.theme.css"), &css);
+            }
+        }
+    }
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+fn get_col<'a>(colours: &'a BTreeMap<String, String>, k: &str, d: &'a str) -> &'a str {
+    colours.get(k).map(String::as_str).unwrap_or(d)
+}
+
+fn apply_kitty(colours: &BTreeMap<String, String>) {
+    let content = format!(
+        "# Nilastia Kitty Theme\nbackground #{}\nforeground #{}\ncursor #{}\nselection_background #{}\nselection_foreground #{}\n\ncolor0 #{}\ncolor1 #{}\ncolor2 #{}\ncolor3 #{}\ncolor4 #{}\ncolor5 #{}\ncolor6 #{}\ncolor7 #{}\n\ncolor8 #{}\ncolor9 #{}\ncolor10 #{}\ncolor11 #{}\ncolor12 #{}\ncolor13 #{}\ncolor14 #{}\ncolor15 #{}\n",
+        get_col(colours, "surface", "000000"),
+        get_col(colours, "onSurface", "ffffff"),
+        get_col(colours, "secondary", "ffffff"),
+        get_col(colours, "secondary", "ffffff"),
+        get_col(colours, "surface", "000000"),
+        get_col(colours, "term0", "000000"),
+        get_col(colours, "term1", "ff0000"),
+        get_col(colours, "term2", "00ff00"),
+        get_col(colours, "term3", "ffff00"),
+        get_col(colours, "term4", "0000ff"),
+        get_col(colours, "term5", "ff00ff"),
+        get_col(colours, "term6", "00ffff"),
+        get_col(colours, "term7", "ffffff"),
+        get_col(colours, "term8", "555555"),
+        get_col(colours, "term9", "ff5555"),
+        get_col(colours, "term10", "55ff55"),
+        get_col(colours, "term11", "ffff55"),
+        get_col(colours, "term12", "5555ff"),
+        get_col(colours, "term13", "ff55ff"),
+        get_col(colours, "term14", "55ffff"),
+        get_col(colours, "term15", "ffffff"),
+    );
+    let _ = atomic_write(&config_dir().join("kitty/theme.conf"), &content);
+    let main_conf = config_dir().join("kitty/kitty.conf");
+    if main_conf.exists() {
+        if let Ok(cur) = fs::read_to_string(&main_conf) {
+            if !Regex::new(r"(?m)^\s*include\s+theme\.conf").unwrap().is_match(&cur) {
+                if let Ok(mut f) = OpenOptions::new().append(true).open(&main_conf) {
+                    let _ = writeln!(f, "\ninclude theme.conf");
+                }
+            }
+        }
+    } else {
+        let _ = atomic_write(&main_conf, "include theme.conf\n");
+    }
+    let _ = Command::new("killall").args(["-USR1", "kitty"]).stderr(Stdio::null()).status();
+}
+
+fn apply_vscode_like(colours: &BTreeMap<String, String>, app: &str) {
+    let settings_path = config_dir().join(app).join("User/settings.json");
+    let Some(parent) = settings_path.parent() else { return };
+    if !parent.is_dir() {
+        return;
+    }
+    let mut data: Value = fs::read_to_string(&settings_path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| json!({}));
+
+    let get = |k: &str, d: &str| format!("#{}", colours.get(k).map(String::as_str).unwrap_or(d));
+    let fg = get("onSurface", "e5e1e7");
+    let primary = get("primary", "c2c1ff");
+    let border = get("outlineVariant", "47464f");
+    let sidebar = get("surfaceContainerLow", "1c1b1f");
+    let editor = get("surface", "131317");
+
+    if let Some(obj) = data.as_object_mut() {
+        let custom = obj
+            .entry("workbench.colorCustomizations")
+            .or_insert_with(|| json!({}));
+        if let Some(c) = custom.as_object_mut() {
+            c.insert("editor.background".into(), json!(editor));
+            c.insert("editor.foreground".into(), json!(fg));
+            c.insert("activityBar.background".into(), json!(sidebar));
+            c.insert("activityBar.foreground".into(), json!(primary));
+            c.insert("activityBar.inactiveForeground".into(), json!(format!("{fg}80")));
+            c.insert("sideBar.background".into(), json!(sidebar));
+            c.insert("sideBar.foreground".into(), json!(fg));
+            c.insert("sideBar.border".into(), json!(border));
+            c.insert("editorGroupHeader.tabsBackground".into(), json!(sidebar));
+            c.insert("tab.activeBackground".into(), json!(editor));
+            c.insert("tab.activeForeground".into(), json!(primary));
+            c.insert("tab.inactiveBackground".into(), json!(sidebar));
+            c.insert("tab.inactiveForeground".into(), json!(format!("{fg}80")));
+            c.insert("statusBar.background".into(), json!(sidebar));
+            c.insert("statusBar.foreground".into(), json!(fg));
+            c.insert("titleBar.activeBackground".into(), json!(sidebar));
+            c.insert("titleBar.activeForeground".into(), json!(fg));
+        }
+    }
+    if let Ok(out) = serde_json::to_string_pretty(&data) {
+        let _ = fs::write(&settings_path, out);
+    }
+}
+
+fn apply_chromium(colours: &BTreeMap<String, String>) {
+    let home = home_dir();
+    for dir in [
+        home.join(".config/BraveSoftware/Brave-Browser"),
+        home.join(".config/google-chrome"),
+        home.join(".config/chromium"),
+    ] {
+        if let Ok(entries) = fs::read_dir(&dir) {
+            for e in entries.flatten() {
+                let pref = e.path().join("Preferences");
+                if e.path().is_dir() && pref.exists() {
+                    if let Ok(mut data) = fs::read_to_string(&pref)
+                        .ok()
+                        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                        .ok_or(())
+                    {
+                        if let Some(obj) = data.as_object_mut() {
+                            let ext = obj.entry("extensions").or_insert_with(|| json!({}));
+                            if let Some(ext_obj) = ext.as_object_mut() {
+                                let th = ext_obj.entry("theme").or_insert_with(|| json!({}));
+                                if let Some(th_obj) = th.as_object_mut() {
+                                    th_obj.insert("use_system".into(), json!(true));
+                                }
+                            }
+                        }
+                        if let Ok(s) = serde_json::to_string(&data) {
+                            let _ = atomic_write(&pref, &s);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let surface = colours.get("surface").map(String::as_str).unwrap_or("131317");
+    let policy_json = json!({
+        "BrowserThemeColor": format!("#{surface}"),
+        "BrowserColorScheme": "device"
+    })
+    .to_string();
+
+    for (cmd, pdir) in [
+        ("chromium", "/etc/chromium/policies/managed"),
+        ("brave", "/etc/brave/policies/managed"),
+        ("google-chrome-stable", "/etc/opt/chrome/policies/managed"),
+    ] {
+        if which(cmd).is_none() {
+            continue;
+        }
+        let p = Path::new(pdir);
+        if !p.is_dir() {
+            let _ = Command::new("sudo")
+                .args(["-n", "mkdir", "-p", pdir])
+                .stderr(Stdio::null())
+                .status();
+        }
+        if p.is_dir() {
+            let dest = format!("{pdir}/caelestia.json");
+            if let Ok(mut child) = Command::new("sudo")
+                .args(["-n", "tee", &dest])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(policy_json.as_bytes());
+                }
+                if child.wait().map(|s| s.success()).unwrap_or(false) {
+                    let _ = Command::new(cmd)
+                        .args(["--refresh-platform-policy", "--no-startup-window"])
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
+                }
+            }
+        }
+    }
+}
+
+fn check_app_status(key: &str, cfg: &Value) -> &'static str {
+    let enabled = cfg.get(key).and_then(|v| v.as_bool()).unwrap_or(true);
+    if !enabled {
+        return "Disabled";
+    }
+    let cdir = config_dir();
+    match key {
+        "enableTerm" | "enableGtk" | "enableQt" => "Applied",
+        "enableAlacritty" => if which("alacritty").is_some() || cdir.join("alacritty").is_dir() { "Applied" } else { "Not Installed" },
+        "enableKitty" => if which("kitty").is_some() || cdir.join("kitty").is_dir() { "Applied" } else { "Not Installed" },
+        "enableNeovim" => if which("nvim").is_some() || cdir.join("nvim").is_dir() { "Applied" } else { "Not Installed" },
+        "enableVSCode" => if cdir.join("Code").is_dir() || cdir.join("VSCodium").is_dir() { "Applied" } else { "Not Installed" },
+        "enableCursor" => if cdir.join("Cursor").is_dir() { "Applied" } else { "Not Installed" },
+        "enableAntigravity" => if cdir.join("Antigravity").is_dir() || cdir.join("Antigravity IDE").is_dir() { "Applied" } else { "Not Installed" },
+        "enableZed" => if which("zed").is_some() || cdir.join("zed").is_dir() { "Applied" } else { "Not Installed" },
+        "enableChromium" => if which("chromium").is_some() || which("brave").is_some() || which("google-chrome-stable").is_some() { "Applied" } else { "Not Installed" },
+        "enableFirefox" => if home_dir().join(".mozilla/firefox").is_dir() { "Applied" } else { "Not Installed" },
+        "enableZen" => if home_dir().join(".zen").is_dir() { "Applied" } else { "Not Installed" },
+        "enableDiscord" => if ["Equicord", "Vencord", "BetterDiscord", "equibop", "vesktop", "legcord"].iter().any(|c| cdir.join(c).is_dir()) { "Applied" } else { "Not Installed" },
+        "enableSpicetify" => if which("spicetify").is_some() || cdir.join("spicetify").is_dir() { "Applied" } else { "Not Installed" },
+        "enableCava" => if which("cava").is_some() || cdir.join("cava").is_dir() { "Applied" } else { "Not Installed" },
+        "enableBtop" => if which("btop").is_some() || cdir.join("btop").is_dir() { "Applied" } else { "Not Installed" },
+        "enableHtop" => if which("htop").is_some() || cdir.join("htop").is_dir() { "Applied" } else { "Not Installed" },
+        "enableNvtop" => if which("nvtop").is_some() || cdir.join("nvtop").is_dir() { "Applied" } else { "Not Installed" },
+        "enableFuzzel" => if which("fuzzel").is_some() || cdir.join("fuzzel").is_dir() { "Applied" } else { "Not Installed" },
+        "enableHypr" => if env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() || cdir.join("hypr").is_dir() { "Applied" } else { "Not Installed" },
+        _ => "Not Installed",
+    }
+}
+
+pub fn apply_colours(colours: &BTreeMap<String, String>, mode: &str) {
+    let lock_path = c_state_dir().join("theme.lock");
+    if let Some(p) = lock_path.parent() {
+        let _ = fs::create_dir_all(p);
+    }
+    let Ok(lock_file) = File::create(&lock_path) else { return };
+    use std::os::unix::io::AsRawFd;
+    if nix::fcntl::flock(lock_file.as_raw_fd(), nix::fcntl::FlockArg::LockExclusiveNonblock).is_err() {
+        return;
+    }
+
+    let root_cfg = get_config();
+    let cfg = root_cfg.get("theme").cloned().unwrap_or_else(|| json!({}));
+    let check = |k: &str| cfg.get(k).and_then(|v| v.as_bool()).unwrap_or(true);
+
+    let keys = [
+        "enableTerm", "enableAlacritty", "enableKitty", "enableNeovim",
+        "enableVSCode", "enableCursor", "enableAntigravity", "enableZed",
+        "enableChromium", "enableFirefox", "enableZen", "enableGtk",
+        "enableQt", "enableDiscord", "enableSpicetify", "enableCava",
+        "enableBtop", "enableHtop", "enableNvtop", "enableFuzzel", "enableHypr",
+    ];
+    let mut status = serde_json::Map::new();
+    for k in keys {
+        status.insert(k.into(), json!(check_app_status(k, &cfg)));
+    }
+    let is_applied = |k: &str| status.get(k).and_then(|v| v.as_str()) == Some("Applied");
+
+    if is_applied("enableTerm") {
+        apply_terms(&gen_sequences(colours));
+    }
+    if is_applied("enableHypr") {
+        apply_hypr(colours);
+    }
+    if is_applied("enableDiscord") {
+        apply_discord(colours);
+    }
+    if is_applied("enableSpicetify") {
+        if let Some(t) = gen_replace(colours, &templates_dir().join(format!("spicetify-{mode}.ini")), false) {
+            let _ = atomic_write(&config_dir().join("spicetify/Themes/caelestia/color.ini"), &t);
+        }
+    }
+    if check("enablePandora") {
+        if let Some(t) = gen_replace(colours, &templates_dir().join("pandora.json"), true) {
+            let _ = atomic_write(
+                &data_dir().join("PandoraLauncher/themes/caelestia.json"),
+                &t.replace("{{ $mode }}", mode),
+            );
+        }
+    }
+    if is_applied("enableFuzzel") {
+        if let Some(t) = gen_replace(colours, &templates_dir().join("fuzzel.ini"), false) {
+            let _ = atomic_write(&config_dir().join("fuzzel/fuzzel.ini"), &t);
+        }
+    }
+    if is_applied("enableBtop") {
+        if let Some(t) = gen_replace(colours, &templates_dir().join("btop.theme"), true) {
+            let _ = atomic_write(&config_dir().join("btop/themes/caelestia.theme"), &t);
+            let _ = Command::new("killall").args(["-USR2", "btop"]).stderr(Stdio::null()).status();
+        }
+    }
+    if is_applied("enableNvtop") {
+        if let Some(t) = gen_replace(colours, &templates_dir().join("nvtop.colors"), true) {
+            let _ = atomic_write(&config_dir().join("nvtop/nvtop.colors"), &t);
+        }
+    }
+    if is_applied("enableGtk") {
+        if let Some(t) = gen_replace(colours, &templates_dir().join("gtk.css"), true) {
+            for v in ["gtk-3.0", "gtk-4.0"] {
+                let _ = atomic_write(&config_dir().join(v).join("gtk.css"), &t);
+            }
+        }
+        if let Some(t) = gen_replace(colours, &templates_dir().join("thunar.css"), true) {
+            for v in ["gtk-3.0", "gtk-4.0"] {
+                let _ = atomic_write(&config_dir().join(v).join("thunar.css"), &t);
+            }
+        }
+        let _ = Command::new("dconf").args(["write", "/org/gnome/desktop/interface/gtk-theme", "'adw-gtk3-dark'"]).status();
+        let _ = Command::new("dconf").args(["write", "/org/gnome/desktop/interface/color-scheme", &format!("'prefer-{mode}'") ]).status();
+        let mode_cap = if mode == "light" { "Light" } else { "Dark" };
+        let icon = cfg
+            .get(&format!("iconTheme{mode_cap}"))
+            .or_else(|| cfg.get("iconTheme"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("Papirus-{mode_cap}"));
+        let _ = Command::new("dconf").args(["write", "/org/gnome/desktop/interface/icon-theme", &format!("'{icon}'") ]).status();
+    }
+    if is_applied("enableQt") {
+        if let Some(t) = gen_replace(colours, &templates_dir().join(format!("qt{mode}.colors")), true) {
+            let _ = atomic_write(&config_dir().join("qtengine/caelestia.colors"), &t);
+        }
+        if let Ok(mut qcfg) = fs::read_to_string(templates_dir().join("qtengine.json")) {
+            let mode_cap = if mode == "light" { "Light" } else { "Dark" };
+            qcfg = qcfg.replace("{{ $mode }}", mode_cap);
+            let _ = atomic_write(&config_dir().join("qtengine/config.json"), &qcfg);
+        }
+    }
+    if is_applied("enableChromium") {
+        apply_chromium(colours);
+    }
+    if is_applied("enableZed") {
+        let zp = config_dir().join("zed/themes/caelestia.json");
+        if zp.is_symlink() {
+            let _ = fs::remove_file(&zp);
+        }
+        if let Some(c) = gen_replace_dynamic(colours, &templates_dir().join("zed.json"), mode) {
+            let _ = atomic_write(&zp, &c);
+        }
+    }
+    if is_applied("enableKitty") {
+        apply_kitty(colours);
+    }
+    if is_applied("enableNeovim") {
+        let mut s = String::from("-- Nilastia Neovim Palette\nreturn {\n");
+        let clean_re = Regex::new(r"[^a-zA-Z0-9_]").unwrap();
+        for (k, v) in colours {
+            let ck = clean_re.replace_all(k, "_");
+            s.push_str(&format!("  {ck} = \"#{v}\",\n"));
+        }
+        s.push_str("}\n");
+        let _ = atomic_write(&config_dir().join("nvim/lua/nilastia_theme.lua"), &s);
+    }
+    if is_applied("enableVSCode") {
+        apply_vscode_like(colours, "Code");
+        if config_dir().join("VSCodium").is_dir() {
+            apply_vscode_like(colours, "VSCodium");
+        }
+    }
+    if is_applied("enableCursor") {
+        apply_vscode_like(colours, "Cursor");
+    }
+    if is_applied("enableAntigravity") {
+        apply_vscode_like(colours, "Antigravity");
+        apply_vscode_like(colours, "Antigravity IDE");
+    }
+    if is_applied("enableCava") {
+        if let Some(t) = gen_replace(colours, &templates_dir().join("cava.conf"), true) {
+            let _ = atomic_write(&config_dir().join("cava/config"), &t);
+            let _ = Command::new("killall").args(["-USR2", "cava"]).stderr(Stdio::null()).status();
+        }
+    }
+    if user_templates_dir().is_dir() {
+        if let Ok(entries) = fs::read_dir(user_templates_dir()) {
+            for e in entries.flatten() {
+                if e.path().is_file() {
+                    if let Some(c) = gen_replace_dynamic(colours, &e.path(), mode) {
+                        let _ = atomic_write(&theme_dir().join(e.file_name()), &c);
+                    }
+                }
+            }
+        }
+    }
+
+    if let Ok(json_str) = serde_json::to_string_pretty(&Value::Object(status)) {
+        let _ = atomic_write(&c_state_dir().join("theme_status.json"), &json_str);
+    }
+
+    if let Some(hook) = cfg.get("postHook").and_then(|v| v.as_str()) {
+        let sch = get_scheme();
+        let colours_json = serde_json::to_string(&sch.colours).unwrap_or_default();
+        let _ = Command::new("sh")
+            .args(["-c", hook])
+            .env("SCHEME_NAME", &sch.name)
+            .env("SCHEME_FLAVOUR", &sch.flavour)
+            .env("SCHEME_MODE", &sch.mode)
+            .env("SCHEME_VARIANT", &sch.variant)
+            .env("SCHEME_COLOURS", colours_json)
+            .stderr(Stdio::null())
+            .status();
+    }
+
+    drop(lock_file);
+    let _ = fs::remove_file(&lock_path);
+}

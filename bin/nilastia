@@ -1,24 +1,46 @@
-#!/usr/bin/env python3
-import os
-import sys
-import subprocess
+#!/usr/bin/env bash
+set -euo pipefail
 
-# Resolve path dynamically so it works under any user and clone directory
-SCRIPT_PATH = os.path.realpath(__file__)
-SCRIPT_DIR = os.path.dirname(SCRIPT_PATH)
-REAL_CLI = os.path.abspath(os.path.join(SCRIPT_DIR, "../cli/bin/nilastia"))
+SELF_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(cd "$(dirname "$SELF_PATH")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-def main():
-    args = sys.argv[1:]
-    cmd = [REAL_CLI] + args
-    try:
-        res = subprocess.run(cmd, stdout=sys.stdout, stderr=sys.stderr, stdin=sys.stdin)
-        sys.exit(res.returncode)
-    except KeyboardInterrupt:
-        sys.exit(130)
-    except Exception as e:
-        sys.stderr.write(f"Failed to execute Nilastia CLI: {e}\n")
-        sys.exit(1)
+RS_BIN="$REPO_ROOT/cli-rs/target/release/nilastia"
+DATA_BIN="${XDG_DATA_HOME:-$HOME/.local/share}/nilastia/bin/nilastia"
+PY_CLI="$REPO_ROOT/cli/bin/nilastia"
 
-if __name__ == "__main__":
-    main()
+if [ -x "$RS_BIN" ]; then
+    exec "$RS_BIN" "$@"
+fi
+
+if [ -x "$DATA_BIN" ]; then
+    exec "$DATA_BIN" "$@"
+fi
+
+# Try downloading prebuilt release binary first (fastest, zero compile deps)
+RELEASE_URL="https://github.com/ST-SARAVANAPRIYAN/Nilastia/releases/download/cli-latest/nilastia-linux-x86_64"
+if command -v curl >/dev/null 2>&1; then
+    mkdir -p "$(dirname "$DATA_BIN")"
+    if curl -fsSL --connect-timeout 5 -o "${DATA_BIN}.tmp" "$RELEASE_URL" 2>/dev/null; then
+        chmod +x "${DATA_BIN}.tmp"
+        mv "${DATA_BIN}.tmp" "$DATA_BIN"
+        exec "$DATA_BIN" "$@"
+    fi
+    rm -f "${DATA_BIN}.tmp"
+fi
+
+# Fallback: compile locally if cargo is present
+if command -v cargo >/dev/null 2>&1 && [ -f "$REPO_ROOT/cli-rs/Cargo.toml" ]; then
+    (cd "$REPO_ROOT/cli-rs" && cargo build --release) >&2
+    if [ -x "$RS_BIN" ]; then
+        exec "$RS_BIN" "$@"
+    fi
+fi
+
+# Legacy Python fallback
+if [ -x "$PY_CLI" ]; then
+    exec "$PY_CLI" "$@"
+fi
+
+echo "Error: Could not locate or build Nilastia CLI binary." >&2
+exit 1

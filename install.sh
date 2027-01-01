@@ -30,14 +30,14 @@ if command -v getent >/dev/null 2>&1 && ! getent hosts github.com >/dev/null 2>&
     exit 1
 fi
 
-if ! command -v git >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1 || ! command -v cmake >/dev/null 2>&1; then
+if ! command -v git >/dev/null 2>&1 || ! command -v cmake >/dev/null 2>&1; then
     if command -v pacman >/dev/null 2>&1; then
-        sudo pacman -Syu --needed --noconfirm git python cmake base-devel
+        sudo pacman -Syu --needed --noconfirm git cmake base-devel
         export NILASTIA_DB_SYNCED=1
     elif command -v dnf >/dev/null 2>&1; then
-        sudo dnf install -y git python3 cmake gcc-c++
+        sudo dnf install -y git cmake gcc-c++
     else
-        echo "Please install git, python3, and cmake first, then re-run."
+        echo "Please install git and cmake first, then re-run."
         exit 1
     fi
 fi
