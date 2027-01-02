@@ -13,6 +13,124 @@ PageBase {
 
     title: qsTr("Blur & Transparency")
 
+    function autoTuneLiquidGlass(intensity) {
+        const I = Math.max(0.0, Math.min(1.0, intensity));
+        const lum = typeof Colours !== "undefined" ? (Colours.wallLuminance ?? 0.3) : 0.3;
+        const isLight = typeof Colours !== "undefined" ? Boolean(Colours.light) : false;
+
+        // Refractive translucency tuned to wallpaper luminance and theme polarity
+        const base = isLight
+            ? Math.max(0.34, Math.min(0.72, 0.58 - 0.14 * I - 0.06 * lum))
+            : Math.max(0.24, Math.min(0.62, 0.46 - 0.14 * I + 0.08 * lum));
+        const layers = Math.max(0.18, Math.min(0.48, base * 0.68));
+
+        // Chromatic vibrancy boost & micro-grain dither behind frosted glass
+        const sat = parseFloat((1.18 + 0.42 * I).toFixed(1));
+        const noise = parseFloat((0.008 + 0.014 * (1.0 - I * 0.5)).toFixed(2));
+        const passes = Math.round(3 + 2 * I);
+        const offset = parseFloat((2.2 + 1.6 * I).toFixed(1));
+        const inactiveOp = parseFloat(Math.max(0.76, Math.min(0.92, 0.88 - 0.10 * I)).toFixed(2));
+
+        GlobalConfig.general.battery.preferredShellTransparency = true;
+        GlobalConfig.general.battery.preferredLayerBlur = true;
+        GlobalConfig.general.battery.preferredWindowBlur = true;
+        GlobalConfig.general.battery.preferredInactiveOpacity = inactiveOp;
+
+        GlobalConfig.appearance.transparency.enabled = true;
+        GlobalConfig.appearance.transparency.base = parseFloat(base.toFixed(2));
+        GlobalConfig.appearance.transparency.layers = parseFloat(layers.toFixed(2));
+
+        Compositor.saveValue("layer_blur_enabled", true);
+        Compositor.saveValue("shell_blur_saturation", sat);
+        Compositor.saveValue("shell_blur_noise", noise);
+        Compositor.saveValue("window_blur_enabled", true);
+        Compositor.saveValue("blur_passes", passes);
+        Compositor.saveValue("blur_offset", offset);
+        Compositor.saveValue("blur_saturation", sat);
+        Compositor.saveValue("blur_noise", noise);
+        Compositor.saveValue("inactive_opacity", inactiveOp);
+        Compositor.saveValue("blur_xray", false);
+    }
+
+    function applyPreset(presetName) {
+        if (presetName === "clear_glass") {
+            GlobalConfig.general.battery.preferredWindowBlur = true;
+            GlobalConfig.general.battery.preferredLayerBlur = true;
+            GlobalConfig.general.battery.preferredShellTransparency = true;
+            GlobalConfig.general.battery.preferredActiveOpacity = 0.92;
+            GlobalConfig.general.battery.preferredInactiveOpacity = 0.82;
+            GlobalConfig.appearance.transparency.enabled = true;
+            GlobalConfig.appearance.transparency.base = 0.42;
+            GlobalConfig.appearance.transparency.layers = 0.30;
+            Compositor.saveValue("window_blur_enabled", true);
+            Compositor.saveValue("active_opacity", 0.92);
+            Compositor.saveValue("inactive_opacity", 0.82);
+            Compositor.saveValue("blur_passes", 3);
+            Compositor.saveValue("blur_offset", 2.5);
+            Compositor.saveValue("blur_noise", 0.01);
+            Compositor.saveValue("blur_saturation", 1.3);
+            Compositor.saveValue("layer_blur_enabled", true);
+            Compositor.saveValue("shell_blur_noise", 0.0);
+            Compositor.saveValue("shell_blur_saturation", 1.3);
+            Compositor.saveValue("blur_xray", false);
+        } else if (presetName === "frosted") {
+            GlobalConfig.general.battery.preferredWindowBlur = true;
+            GlobalConfig.general.battery.preferredLayerBlur = true;
+            GlobalConfig.general.battery.preferredShellTransparency = true;
+            GlobalConfig.general.battery.preferredActiveOpacity = 0.95;
+            GlobalConfig.general.battery.preferredInactiveOpacity = 0.85;
+            GlobalConfig.appearance.transparency.enabled = true;
+            GlobalConfig.appearance.transparency.base = 0.65;
+            GlobalConfig.appearance.transparency.layers = 0.45;
+            Compositor.saveValue("window_blur_enabled", true);
+            Compositor.saveValue("active_opacity", 0.95);
+            Compositor.saveValue("inactive_opacity", 0.85);
+            Compositor.saveValue("blur_passes", 4);
+            Compositor.saveValue("blur_offset", 3.5);
+            Compositor.saveValue("blur_noise", 0.02);
+            Compositor.saveValue("blur_saturation", 1.1);
+            Compositor.saveValue("layer_blur_enabled", true);
+            Compositor.saveValue("shell_blur_noise", 0.02);
+            Compositor.saveValue("shell_blur_saturation", 1.1);
+            Compositor.saveValue("blur_xray", false);
+        } else if (presetName === "deep_velvet") {
+            GlobalConfig.general.battery.preferredWindowBlur = true;
+            GlobalConfig.general.battery.preferredLayerBlur = true;
+            GlobalConfig.general.battery.preferredShellTransparency = true;
+            GlobalConfig.general.battery.preferredActiveOpacity = 0.97;
+            GlobalConfig.general.battery.preferredInactiveOpacity = 0.88;
+            GlobalConfig.appearance.transparency.enabled = true;
+            GlobalConfig.appearance.transparency.base = 0.78;
+            GlobalConfig.appearance.transparency.layers = 0.58;
+            Compositor.saveValue("window_blur_enabled", true);
+            Compositor.saveValue("active_opacity", 0.97);
+            Compositor.saveValue("inactive_opacity", 0.88);
+            Compositor.saveValue("blur_passes", 6);
+            Compositor.saveValue("blur_offset", 4.5);
+            Compositor.saveValue("blur_noise", 0.03);
+            Compositor.saveValue("blur_saturation", 1.2);
+            Compositor.saveValue("layer_blur_enabled", true);
+            Compositor.saveValue("shell_blur_noise", 0.03);
+            Compositor.saveValue("shell_blur_saturation", 1.2);
+            Compositor.saveValue("blur_xray", false);
+        } else if (presetName === "battery") {
+            GlobalConfig.general.battery.preferredWindowBlur = false;
+            GlobalConfig.general.battery.preferredLayerBlur = false;
+            GlobalConfig.general.battery.preferredShellTransparency = false;
+            GlobalConfig.general.battery.preferredActiveOpacity = 1.0;
+            GlobalConfig.general.battery.preferredInactiveOpacity = 1.0;
+            GlobalConfig.general.battery.adaptiveBlur = true;
+            GlobalConfig.appearance.transparency.enabled = false;
+            Compositor.saveValue("window_blur_enabled", false);
+            Compositor.saveValue("layer_blur_enabled", false);
+            Compositor.saveValue("active_opacity", 1.0);
+            Compositor.saveValue("inactive_opacity", 1.0);
+        }
+        if (typeof Toaster !== "undefined" && Toaster) {
+            Toaster.toast(qsTr("Blur Preset Applied"), presetName.replace("_", " "), "blur_on");
+        }
+    }
+
     function resetToRecommended() {
         GlobalConfig.general.battery.preferredWindowBlur = true;
         GlobalConfig.general.battery.preferredLayerBlur = true;
@@ -86,9 +204,68 @@ PageBase {
         height: implicitHeight
         spacing: Tokens.spacing.extraSmall / 2
 
-        // Window Transparency Section
+        // Quick UX Presets Section
         SectionHeader {
             first: true
+            text: qsTr("Blur Presets")
+        }
+
+        StyledRect {
+            Layout.fillWidth: true
+            implicitHeight: presetsFlow.implicitHeight + Tokens.padding.medium * 2
+            radius: Tokens.rounding.medium
+            color: Colours.palette.m3surfaceContainer
+
+            Flow {
+                id: presetsFlow
+                anchors.fill: parent
+                anchors.margins: Tokens.padding.medium
+                spacing: Tokens.spacing.small
+
+                IconTextButton {
+                    icon: "water_drop"
+                    text: qsTr("Clear Glass")
+                    type: GlobalConfig.appearance.transparency.enabled && Compositor.layer_blur_enabled && Compositor.window_blur_enabled && GlobalConfig.appearance.transparency.base <= 0.50
+                        ? IconTextButton.Filled
+                        : IconTextButton.Tonal
+                    isRound: true
+                    onClicked: root.applyPreset("clear_glass")
+                }
+
+                IconTextButton {
+                    icon: "blur_on"
+                    text: qsTr("Frosted Matte")
+                    type: GlobalConfig.appearance.transparency.enabled && Compositor.layer_blur_enabled && Compositor.window_blur_enabled && GlobalConfig.appearance.transparency.base > 0.50 && GlobalConfig.appearance.transparency.base <= 0.72
+                        ? IconTextButton.Filled
+                        : IconTextButton.Tonal
+                    isRound: true
+                    onClicked: root.applyPreset("frosted")
+                }
+
+                IconTextButton {
+                    icon: "diamond"
+                    text: qsTr("Deep Velvet")
+                    type: GlobalConfig.appearance.transparency.enabled && Compositor.layer_blur_enabled && Compositor.window_blur_enabled && GlobalConfig.appearance.transparency.base > 0.72
+                        ? IconTextButton.Filled
+                        : IconTextButton.Tonal
+                    isRound: true
+                    onClicked: root.applyPreset("deep_velvet")
+                }
+
+                IconTextButton {
+                    icon: "battery_saver"
+                    text: qsTr("Battery / Solid")
+                    type: !GlobalConfig.appearance.transparency.enabled && !Compositor.layer_blur_enabled && !Compositor.window_blur_enabled
+                        ? IconTextButton.Filled
+                        : IconTextButton.Tonal
+                    isRound: true
+                    onClicked: root.applyPreset("battery")
+                }
+            }
+        }
+
+        // Window Transparency Section
+        SectionHeader {
             text: qsTr("Window Transparency")
         }
 
@@ -373,11 +550,91 @@ PageBase {
             }
 
             SliderRow {
+                last: true
                 icon: "layers"
                 label: qsTr("Shell layers opacity")
                 valueLabel: Math.round(value * 100) + "%"
                 value: Colours.transparency.layers
                 onMoved: v => GlobalConfig.appearance.transparency.layers = v
+            }
+        }
+
+        // Dedicated Liquid Glass Section (independent from Blur Presets)
+        SectionHeader {
+            text: qsTr("Liquid Glass")
+        }
+
+        Timer {
+            id: glassAutoTuneTimer
+            interval: 150
+            onTriggered: {
+                if (GlobalConfig.appearance.transparency.liquidGlass) {
+                    root.autoTuneLiquidGlass(GlobalConfig.appearance.transparency.liquidGlassIntensity);
+                }
+            }
+        }
+
+        ToggleRow {
+            first: true
+            last: !GlobalConfig.appearance.transparency.liquidGlass
+            text: qsTr("Apple Liquid Glass rim & sheen")
+            subtext: GlobalConfig.appearance.transparency.enabled
+                ? qsTr("SDF Fresnel specular rim, bounce refraction, and auto-tuned optical blur")
+                : qsTr("Automatically enables translucency and optical blur tuning when activated")
+            checked: GlobalConfig.appearance.transparency.liquidGlass
+            onToggled: {
+                GlobalConfig.appearance.transparency.liquidGlass = checked;
+                if (checked) {
+                    root.autoTuneLiquidGlass(GlobalConfig.appearance.transparency.liquidGlassIntensity);
+                }
+            }
+        }
+
+        SliderRow {
+            visible: GlobalConfig.appearance.transparency.liquidGlass
+            icon: "flare"
+            label: qsTr("Glass rim & optical intensity")
+            valueLabel: Math.round(value * 100) + "%"
+            value: GlobalConfig.appearance.transparency.liquidGlassIntensity
+            onMoved: v => {
+                GlobalConfig.appearance.transparency.liquidGlassIntensity = v;
+                glassAutoTuneTimer.restart();
+            }
+        }
+
+        StyledRect {
+            visible: GlobalConfig.appearance.transparency.liquidGlass
+            Layout.fillWidth: true
+            implicitHeight: glassTuneRow.implicitHeight + Tokens.padding.medium * 2
+            radius: Tokens.rounding.medium
+            bottomLeftRadius: Tokens.rounding.medium
+            bottomRightRadius: Tokens.rounding.medium
+            color: Colours.palette.m3surfaceContainer
+
+            RowLayout {
+                id: glassTuneRow
+                anchors.fill: parent
+                anchors.margins: Tokens.padding.medium
+                spacing: Tokens.spacing.medium
+
+                StyledText {
+                    Layout.fillWidth: true
+                    text: qsTr("Optical tune: Base %1% • Sat %2× • %3 passes (%4px)")
+                        .arg(Math.round(GlobalConfig.appearance.transparency.base * 100))
+                        .arg(Compositor.shell_blur_saturation.toFixed(1))
+                        .arg(Compositor.blur_passes)
+                        .arg(Compositor.blur_offset.toFixed(1))
+                    color: Colours.palette.m3onSurfaceVariant
+                    font: Tokens.font.label.medium
+                }
+
+                IconTextButton {
+                    icon: "auto_fix_high"
+                    text: qsTr("Auto-Tune")
+                    type: IconTextButton.Tonal
+                    isRound: true
+                    onClicked: root.autoTuneLiquidGlass(GlobalConfig.appearance.transparency.liquidGlassIntensity)
+                }
             }
         }
 
@@ -391,9 +648,9 @@ PageBase {
             onToggled: {
                 GlobalConfig.general.battery.preferredLayerBlur = checked;
                 Compositor.saveValue("layer_blur_enabled", checked);
-                if (checked) {
-                    Compositor.saveValue("shell_blur_noise", 0.0);
-                    Compositor.saveValue("shell_blur_saturation", 1.0);
+                if (checked && !Colours.transparency.enabled) {
+                    GlobalConfig.general.battery.preferredShellTransparency = true;
+                    GlobalConfig.appearance.transparency.enabled = true;
                 }
             }
         }

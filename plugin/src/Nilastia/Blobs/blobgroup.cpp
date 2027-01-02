@@ -36,6 +36,14 @@ void BlobGroup::setCornerFill(bool e) {
     markDirty();
 }
 
+void BlobGroup::setGlassIntensity(qreal g) {
+    if (qFuzzyCompare(m_glassIntensity, g))
+        return;
+    m_glassIntensity = g;
+    emit glassIntensityChanged();
+    markDirty();
+}
+
 void BlobGroup::addShape(BlobShape* shape) {
     if (!shape || m_shapes.contains(shape))
         return;

@@ -14,6 +14,7 @@ class BlobGroup : public QObject {
     Q_PROPERTY(qreal smoothing READ smoothing WRITE setSmoothing NOTIFY smoothingChanged)
     Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY colorChanged)
     Q_PROPERTY(bool cornerFill READ cornerFill WRITE setCornerFill NOTIFY cornerFillChanged)
+    Q_PROPERTY(qreal glassIntensity READ glassIntensity WRITE setGlassIntensity NOTIFY glassIntensityChanged)
 
 public:
     explicit BlobGroup(QObject* parent = nullptr);
@@ -30,6 +31,10 @@ public:
     bool cornerFill() const { return m_cornerFill; }
 
     void setCornerFill(bool e);
+
+    qreal glassIntensity() const { return m_glassIntensity; }
+
+    void setGlassIntensity(qreal g);
 
     void addShape(BlobShape* shape);
     void removeShape(BlobShape* shape);
@@ -49,11 +54,13 @@ signals:
     void smoothingChanged();
     void colorChanged();
     void cornerFillChanged();
+    void glassIntensityChanged();
 
 private:
     qreal m_smoothing = 32.0;
     QColor m_color{ 0x44, 0x88, 0xff };
     bool m_cornerFill = true;
+    qreal m_glassIntensity = 0.0;
     QList<BlobShape*> m_shapes;
     BlobInvertedRect* m_invertedRect = nullptr;
     bool m_physicsUpdated = false;

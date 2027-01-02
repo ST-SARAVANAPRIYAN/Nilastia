@@ -62,17 +62,26 @@ Scope {
         running: false
     }
 
+    Timer {
+        id: adaptiveBlurDebounce
+        interval: 1000
+        repeat: false
+        onTriggered: {
+            root.applyAdaptiveBlur();
+            root.applyAdaptiveOpacity();
+        }
+    }
+
     Connections {
         target: GlobalConfig.general.battery
         function onAdaptiveRefreshRateChanged(): void {
             outputsQuery.running = true;
         }
         function onAdaptiveBlurChanged(): void {
-            root.applyAdaptiveBlur();
-            root.applyAdaptiveOpacity();
+            adaptiveBlurDebounce.restart();
         }
         function onAdaptiveOpacityChanged(): void {
-            root.applyAdaptiveOpacity();
+            adaptiveBlurDebounce.restart();
         }
     }
 
@@ -175,9 +184,10 @@ Scope {
             }
 
             if (GlobalConfig.general.battery.adaptiveBlur) {
-                root.applyAdaptiveBlur();
+                adaptiveBlurDebounce.restart();
+            } else {
+                root.applyAdaptiveOpacity();
             }
-            root.applyAdaptiveOpacity();
 
             if (UPower.onBattery) {
                 if (GlobalConfig.utilities.toasts.chargingChanged)
@@ -201,9 +211,10 @@ Scope {
                 outputsQuery.running = true;
             }
             if (GlobalConfig.general.battery.adaptiveBlur) {
-                root.applyAdaptiveBlur();
+                adaptiveBlurDebounce.restart();
+            } else {
+                root.applyAdaptiveOpacity();
             }
-            root.applyAdaptiveOpacity();
             root.handleBatteryWarnings();
         }
 

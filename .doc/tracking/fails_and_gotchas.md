@@ -12,6 +12,15 @@ This document lists critical technical constraints, lessons learned, and histori
 
 ---
 
+## 🪟 Wayland Blur Regions & SDF Fillets (`ContentWindow.qml`, `blob.frag`)
+
+### Key Constraints
+*   **Never use an empty/unmapped second `blur_region` window or drop `blurRegion` to `0×0` on `nilastia-drawers`:** An empty `wl_region` falls back to blurring the entire screen; keep a permanent `1×1` anchor in `blurRegionRef`.
+*   **Concave fillet `Region` geometry:** `BlobGroup` fillets use `smoothFactor` (`~0.65 × smoothing`), not `panel.radius` (`28px`). Keep the `Intersection.Subtract` outward `r×r` square strictly `r×r` and place `radius×radius` corner fills strictly inside the panel *after* subtraction (otherwise wider outward rects leave mirror-image "horns").
+*   **Popout `extraWidth` & Launcher `keyboardFocus`:** Clamp `popoutBg`'s blur `Region` and left fillets to `bar.implicitWidth` (avoiding negative `popoutBg.x` carving D-shaped holes out of the bar). Keep `WlrKeyboardFocus.Exclusive` on `screenState.launcher` so keyboard arrows/typing work immediately on hover.
+
+---
+
 ## 🔒 SDDM Greeter Constraints (Qt5 vs. Qt6)
 
 ### The Issue

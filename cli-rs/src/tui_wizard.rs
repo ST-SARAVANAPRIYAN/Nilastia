@@ -157,15 +157,20 @@ pub fn stream_command(
     }
 
     let mut child = cmd.spawn().map_err(|e| format!("Failed to spawn {program}: {e}"))?;
+    let stderr_handle = child.stderr.take().map(|stderr| {
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                eprintln!("  {line}");
+            }
+        })
+    });
     if let Some(stdout) = child.stdout.take() {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             println!("  {line}");
         }
     }
-    if let Some(stderr) = child.stderr.take() {
-        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-            eprintln!("  {line}");
-        }
+    if let Some(h) = stderr_handle {
+        let _ = h.join();
     }
     let status = child.wait().map_err(|e| e.to_string())?;
     let code = status.code().unwrap_or(1);

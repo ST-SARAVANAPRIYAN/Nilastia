@@ -16,6 +16,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 color;
     int hasInverted;
     float invertedRadius;
+    float glassIntensity;
     vec4 invertedOuter;
     vec4 invertedInner;
     vec4 rectData[80];
@@ -269,5 +270,33 @@ void main() {
         discard;
 
     float alpha = 1.0 - smoothstep(-fw, fw, mergedSdf);
-    fragColor = vec4(color.rgb * alpha, alpha) * qt_Opacity;
+    float baseAlpha = alpha * qt_Opacity;
+    vec3 basePremul = color.rgb * baseAlpha;
+
+    if (glassIntensity > 0.001 && mergedSdf < fw) {
+        vec2 grad = vec2(dFdx(mergedSdf), dFdy(mergedSdf));
+        float gradLen = length(grad);
+        vec2 normal = gradLen > 1e-4 ? (grad / gradLen) : vec2(0.0, -1.0);
+
+        float dIn = max(0.0, -mergedSdf);
+        float rimEdge = exp(-dIn / 1.45);
+        float innerCaustic = exp(-dIn / 11.0);
+
+        vec2 keyLight = normalize(vec2(-0.45, -0.89));
+        float keyDot = max(0.0, dot(normal, keyLight));
+        float bounceDot = max(0.0, dot(normal, -keyLight));
+
+        float keySpec = rimEdge * (0.14 + 0.52 * pow(keyDot, 1.5)) * glassIntensity;
+        float bounceSpec = rimEdge * (0.18 * pow(bounceDot, 2.0)) * glassIntensity;
+        float topGloss = innerCaustic * (0.08 * pow(max(0.0, -normal.y), 1.3)) * glassIntensity;
+
+        vec3 keyTint = vec3(1.0, 0.99, 0.96);
+        vec3 bounceTint = vec3(0.88, 0.95, 1.0);
+        vec3 glassPremul = (keyTint * (keySpec + topGloss) + bounceTint * bounceSpec) * alpha;
+        float glassAlpha = (keySpec + bounceSpec + topGloss) * alpha;
+
+        fragColor = vec4(basePremul + glassPremul, clamp(baseAlpha + glassAlpha, 0.0, 1.0));
+    } else {
+        fragColor = vec4(basePremul, baseAlpha);
+    }
 }

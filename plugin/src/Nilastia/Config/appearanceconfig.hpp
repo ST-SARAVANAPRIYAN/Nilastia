@@ -298,6 +298,8 @@ class AppearanceTransparency : public ConfigObject {
     CONFIG_GLOBAL_PROPERTY(bool, enabled, false)
     CONFIG_GLOBAL_PROPERTY(qreal, base, 0.85)
     CONFIG_GLOBAL_PROPERTY(qreal, layers, 0.4)
+    CONFIG_GLOBAL_PROPERTY(bool, liquidGlass, false)
+    CONFIG_GLOBAL_PROPERTY(qreal, liquidGlassIntensity, 0.7)
 
 public:
     explicit AppearanceTransparency(QObject* parent = nullptr)

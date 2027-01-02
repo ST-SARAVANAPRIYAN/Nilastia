@@ -17,7 +17,17 @@ StyledWindow {
     id: root
 
     readonly property alias bar: bar
+    readonly property alias panels: panels
     readonly property alias interactionWrapper: interactions
+    readonly property alias dashBg: dashBg
+    readonly property alias launcherBg: launcherBg
+    readonly property alias sidebarBg: sidebarBg
+    readonly property alias clipboardBg: clipboardBg
+    readonly property alias sessionBg: sessionBg
+    readonly property alias popoutBg: popoutBg
+    readonly property alias utilsBg: utilsBg
+    readonly property alias osdBg: osdBg
+    readonly property alias notifsBg: notifsBg
 
     readonly property ScreenState screenState: ShellState.forScreen(screen)
 
@@ -291,6 +301,9 @@ StyledWindow {
 
             color: root.surfaceColour
             smoothing: root.contentItem.Config.border.smoothing
+            glassIntensity: (GlobalConfig.appearance.transparency.enabled && GlobalConfig.appearance.transparency.liquidGlass)
+                ? GlobalConfig.appearance.transparency.liquidGlassIntensity * (1.0 - root.fsTransitionProg)
+                : 0.0
         }
 
         BlobInvertedRect {
@@ -498,27 +511,77 @@ StyledWindow {
         deformScale: (deformAmount * Config.appearance.deformScale) / 10000
     }
 
-    readonly property bool shellBlurActive: Compositor.layer_blur_enabled
-    readonly property bool anyBlurPanelOpen: (root.screenState.dashboard && panels.dashboard.offsetScale < 0.99)
-        || (root.screenState.launcher && panels.launcher.offsetScale < 0.99)
-        || (root.screenState.sidebar && panels.sidebar.offsetScale < 0.99)
-        || (root.screenState.clipboard && panels.clipboard.offsetScale < 0.99)
-        || (root.screenState.session && panels.session.offsetScale < 0.99)
-        || panels.popouts.hasCurrent
-        || (root.screenState.utilities && panels.utilities.offsetScale < 0.99)
-        || (root.screenState.osd || (panels.osd && panels.osd.offsetScale < 0.99))
-        || panels.notifications.visible
+    // Apple-style Liquid Glass Specular Rim & Sheen (0% idle cost: active only when panels are visible)
+    Item {
+        id: liquidGlassRims
+        anchors.fill: parent
+        z: 0
+        visible: GlobalConfig.appearance.transparency.enabled && GlobalConfig.appearance.transparency.liquidGlass && opacity > 0
+        opacity: 1.0 - root.fsTransitionProg
 
-    // Permanently bind blurRegionRef with a 1x1 anchor so Quickshell never unsets
-    // the Wayland blur region with nullptr. When no panel is open, all visual subregions
-    // evaluate to 0 width/height, preventing continuous full-height bar blur overhead at 144Hz.
+        component PanelGlass: Item {
+            required property Item bg
+            readonly property real intensity: GlobalConfig.appearance.transparency.liquidGlassIntensity
+
+            visible: Boolean(bg && bg.visible && width > 4 && height > 4 && opacity > 0.01)
+            opacity: {
+                if (!bg || !bg.visible) return 0.0;
+                if (bg.panel && bg.panel.offsetScale !== undefined)
+                    return Math.max(0, 1.0 - bg.panel.offsetScale) * (bg.panel.opacity !== undefined ? bg.panel.opacity : 1.0);
+                return bg.opacity !== undefined ? bg.opacity : 1.0;
+            }
+            x: bg ? bg.x : 0
+            y: bg ? bg.y : 0
+            width: bg ? bg.width : 0
+            height: bg ? bg.height : 0
+
+            // Soft top-to-bottom glass sheen (no 4-corner border so SDF inverse curves stay seamless)
+            Rectangle {
+                anchors.fill: parent
+                radius: bg ? (bg.radius || 0) : 0
+                gradient: Gradient {
+                    orientation: Gradient.Vertical
+                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.09 * intensity) }
+                    GradientStop { position: 0.45; color: Qt.rgba(1, 1, 1, 0.02 * intensity) }
+                    GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.0) }
+                }
+            }
+        }
+
+        PanelGlass { bg: dashBg }
+        PanelGlass { bg: launcherBg }
+        PanelGlass { bg: clipboardBg }
+        PanelGlass { bg: sessionBg }
+        PanelGlass { bg: sidebarBg }
+        PanelGlass { bg: popoutBg }
+        PanelGlass { bg: utilsBg }
+        PanelGlass { bg: osdBg }
+        PanelGlass { bg: notifsBg }
+    }
+
+    readonly property bool shellBlurActive: Compositor.layer_blur_enabled && GlobalConfig.appearance.transparency.enabled
+    readonly property bool barBlurOpen: bar.implicitWidth > root.borderThickness
+        || root.screenState.dashboard
+        || root.screenState.launcher
+        || panels.popouts.hasCurrent
+        || bar.isHovered
+    readonly property bool anyBlurPanelOpen: dashBg.visible
+        || launcherBg.visible
+        || sidebarBg.visible
+        || clipboardBg.visible
+        || sessionBg.visible
+        || popoutBg.visible
+        || utilsBg.visible
+        || osdBg.visible
+        || notifsBg.visible
+
+    // Keep blurRegionRef permanently bound with a 1x1 anchor so Niri never blurs the entire surface,
+    // tracking each panel's live visible bounds so blur slides and bounces in sync with the shell.
     BackgroundEffect.blurRegion: blurRegionRef
 
     Region {
         id: blurRegionRef
 
-        // Keep a minimal 1x1 anchor at (0,0) so Quickshell never sends set_blur_region(nullptr),
-        // which causes Niri to fall back to fullscreen surface blur.
         Region {
             x: 0
             y: 0
@@ -529,80 +592,382 @@ StyledWindow {
         Region {
             x: 0
             y: 0
-            width: shellBlurActive && Config.appearance.transparency.enabled && anyBlurPanelOpen && (bar.implicitWidth > root.borderThickness) ? bar.implicitWidth : 0
-            height: shellBlurActive && Config.appearance.transparency.enabled && anyBlurPanelOpen ? root.height : 0
+            width: shellBlurActive && barBlurOpen && (bar.implicitWidth > root.borderThickness) ? bar.implicitWidth : 0
+            height: shellBlurActive && barBlurOpen ? root.height : 0
         }
 
         Region {
-            x: dashBg.x
-            y: 0
-            width: shellBlurActive && root.screenState.dashboard && panels.dashboard.offsetScale < 0.99 ? dashBg.width : 0
-            height: shellBlurActive && root.screenState.dashboard && panels.dashboard.offsetScale < 0.99 ? dashBg.height : 0
+            id: dashBlur
+            readonly property bool active: shellBlurActive && dashBg.visible
+            readonly property int bx: Math.floor(dashBg.x + dashBg.width * 0.5 * (1 - dashBg.rawDeformMatrix.m11) + dashBg.rawDeformMatrix.m14)
+            readonly property int by: Math.floor(dashBg.y + dashBg.height * 0.5 * (1 - dashBg.rawDeformMatrix.m22) + dashBg.rawDeformMatrix.m24)
+            readonly property int bw: Math.ceil(dashBg.width * dashBg.rawDeformMatrix.m11)
+            readonly property int bh: Math.ceil(dashBg.height * dashBg.rawDeformMatrix.m22)
+            readonly property int topY: Math.max(0, by)
+            x: bx
+            y: topY
+            width: active ? bw : 0
+            height: active ? Math.max(0, by + bh - topY) : 0
             radius: dashBg.radius
         }
 
+        // True concave inverse-curve fillets for Dashboard (top edge)
         Region {
-            x: launcherBg.x
-            y: launcherBg.y
-            width: shellBlurActive && root.screenState.launcher && panels.launcher.offsetScale < 0.99 ? launcherBg.width : 0
-            height: shellBlurActive && root.screenState.launcher && panels.launcher.offsetScale < 0.99 ? launcherBg.height : 0
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: dashBlur.bx - r; y: 0; width: dashBlur.active ? r : 0; height: dashBlur.active ? r : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: dashBlur.bx - r * 2; y: 0; width: dashBlur.active ? r * 2 : 0; height: dashBlur.active ? r * 2 : 0; radius: r
+            intersection: Intersection.Subtract
+        }
+        Region {
+            x: dashBlur.bx; y: 0; width: dashBlur.active ? dashBg.radius : 0; height: dashBlur.active ? Math.max(0, dashBlur.topY + dashBg.radius) : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: dashBlur.bx + dashBlur.bw; y: 0; width: dashBlur.active ? r : 0; height: dashBlur.active ? r : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: dashBlur.bx + dashBlur.bw; y: 0; width: dashBlur.active ? r * 2 : 0; height: dashBlur.active ? r * 2 : 0; radius: r
+            intersection: Intersection.Subtract
+        }
+        Region {
+            x: dashBlur.bx + dashBlur.bw - dashBg.radius; y: 0; width: dashBlur.active ? dashBg.radius : 0; height: dashBlur.active ? Math.max(0, dashBlur.topY + dashBg.radius) : 0
+        }
+
+        Region {
+            id: launcherBlur
+            readonly property bool active: shellBlurActive && launcherBg.visible
+            readonly property real bx: launcherBg.x + launcherBg.width * 0.5 * (1 - launcherBg.rawDeformMatrix.m11) + launcherBg.rawDeformMatrix.m14
+            readonly property real by: launcherBg.y + launcherBg.height * 0.5 * (1 - launcherBg.rawDeformMatrix.m22) + launcherBg.rawDeformMatrix.m24
+            readonly property real bw: launcherBg.width * launcherBg.rawDeformMatrix.m11
+            readonly property real bh: launcherBg.height * launcherBg.rawDeformMatrix.m22
+            x: bx
+            y: by
+            width: active ? bw : 0
+            height: active ? Math.max(0, Math.min(root.height, by + bh) - by) : 0
             radius: launcherBg.radius
         }
 
+        // True concave inverse-curve fillets for Launcher (bottom edge)
         Region {
-            x: sidebarBg.x
-            y: sidebarBg.y
-            width: shellBlurActive && root.screenState.sidebar && panels.sidebar.offsetScale < 0.99 ? sidebarBg.width : 0
-            height: shellBlurActive && root.screenState.sidebar && panels.sidebar.offsetScale < 0.99 ? sidebarBg.height : 0
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: launcherBlur.bx - r; y: launcherBlur.by + launcherBlur.bh - r; width: launcherBlur.active ? r : 0; height: launcherBlur.active ? r : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: launcherBlur.bx - r * 2; y: launcherBlur.by + launcherBlur.bh - r * 2; width: launcherBlur.active ? r * 2 : 0; height: launcherBlur.active ? r * 2 : 0; radius: r
+            intersection: Intersection.Subtract
+        }
+        Region {
+            x: launcherBlur.bx; y: launcherBlur.by + launcherBlur.bh - launcherBg.radius; width: launcherBlur.active ? launcherBg.radius : 0; height: launcherBlur.active ? launcherBg.radius : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: launcherBlur.bx + launcherBlur.bw; y: launcherBlur.by + launcherBlur.bh - r; width: launcherBlur.active ? r : 0; height: launcherBlur.active ? r : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: launcherBlur.bx + launcherBlur.bw; y: launcherBlur.by + launcherBlur.bh - r * 2; width: launcherBlur.active ? r * 2 : 0; height: launcherBlur.active ? r * 2 : 0; radius: r
+            intersection: Intersection.Subtract
+        }
+        Region {
+            x: launcherBlur.bx + launcherBlur.bw - launcherBg.radius; y: launcherBlur.by + launcherBlur.bh - launcherBg.radius; width: launcherBlur.active ? launcherBg.radius : 0; height: launcherBlur.active ? launcherBg.radius : 0
+        }
+
+        Region {
+            id: sidebarBlur
+            readonly property bool active: shellBlurActive && sidebarBg.visible
+            readonly property real bx: sidebarBg.x + sidebarBg.width * 0.5 * (1 - sidebarBg.rawDeformMatrix.m11) + sidebarBg.rawDeformMatrix.m14
+            readonly property real by: sidebarBg.y + sidebarBg.height * 0.5 * (1 - sidebarBg.rawDeformMatrix.m22) + sidebarBg.rawDeformMatrix.m24
+            readonly property real bw: sidebarBg.width * sidebarBg.rawDeformMatrix.m11
+            readonly property real bh: sidebarBg.height * sidebarBg.rawDeformMatrix.m22
+            x: bx
+            y: by
+            width: active ? Math.max(0, Math.min(root.width, bx + bw) - bx) : 0
+            height: active ? bh : 0
             radius: sidebarBg.radius
         }
 
+        // True concave inverse-curve fillets for Sidebar (right edge)
         Region {
-            x: clipboardBg.x
-            y: clipboardBg.y
-            width: shellBlurActive && root.screenState.clipboard && panels.clipboard.offsetScale < 0.99 ? clipboardBg.width : 0
-            height: shellBlurActive && root.screenState.clipboard && panels.clipboard.offsetScale < 0.99 ? clipboardBg.height : 0
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: sidebarBlur.bx + sidebarBlur.bw - r; y: sidebarBlur.by - r; width: sidebarBlur.active ? r : 0; height: sidebarBlur.active ? r : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: sidebarBlur.bx + sidebarBlur.bw - r * 2; y: sidebarBlur.by - r * 2; width: sidebarBlur.active ? r * 2 : 0; height: sidebarBlur.active ? r * 2 : 0; radius: r
+            intersection: Intersection.Subtract
+        }
+        Region {
+            x: sidebarBlur.bx + sidebarBlur.bw - sidebarBg.radius; y: sidebarBlur.by; width: sidebarBlur.active ? sidebarBg.radius : 0; height: sidebarBlur.active ? sidebarBg.radius : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: sidebarBlur.bx + sidebarBlur.bw - r; y: sidebarBlur.by + sidebarBlur.bh; width: sidebarBlur.active ? r : 0; height: sidebarBlur.active ? r : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: sidebarBlur.bx + sidebarBlur.bw - r * 2; y: sidebarBlur.by + sidebarBlur.bh; width: sidebarBlur.active ? r * 2 : 0; height: sidebarBlur.active ? r * 2 : 0; radius: r
+            intersection: Intersection.Subtract
+        }
+        Region {
+            x: sidebarBlur.bx + sidebarBlur.bw - sidebarBg.radius; y: sidebarBlur.by + sidebarBlur.bh - sidebarBg.radius; width: sidebarBlur.active ? sidebarBg.radius : 0; height: sidebarBlur.active ? sidebarBg.radius : 0
+        }
+
+        Region {
+            id: clipboardBlur
+            readonly property bool active: shellBlurActive && clipboardBg.visible
+            readonly property real bx: clipboardBg.x + clipboardBg.width * 0.5 * (1 - clipboardBg.rawDeformMatrix.m11) + clipboardBg.rawDeformMatrix.m14
+            readonly property real by: clipboardBg.y + clipboardBg.height * 0.5 * (1 - clipboardBg.rawDeformMatrix.m22) + clipboardBg.rawDeformMatrix.m24
+            readonly property real bw: clipboardBg.width * clipboardBg.rawDeformMatrix.m11
+            readonly property real bh: clipboardBg.height * clipboardBg.rawDeformMatrix.m22
+            x: bx
+            y: by
+            width: active ? bw : 0
+            height: active ? Math.max(0, Math.min(root.height, by + bh) - by) : 0
             radius: clipboardBg.radius
         }
 
+        // True concave inverse-curve fillets for Clipboard (bottom edge)
         Region {
-            x: sessionBg.x
-            y: sessionBg.y
-            width: shellBlurActive && root.screenState.session && panels.session.offsetScale < 0.99 ? sessionBg.width : 0
-            height: shellBlurActive && root.screenState.session && panels.session.offsetScale < 0.99 ? sessionBg.height : 0
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: clipboardBlur.bx - r; y: clipboardBlur.by + clipboardBlur.bh - r; width: clipboardBlur.active ? r : 0; height: clipboardBlur.active ? r : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: clipboardBlur.bx - r * 2; y: clipboardBlur.by + clipboardBlur.bh - r * 2; width: clipboardBlur.active ? r * 2 : 0; height: clipboardBlur.active ? r * 2 : 0; radius: r
+            intersection: Intersection.Subtract
+        }
+        Region {
+            x: clipboardBlur.bx; y: clipboardBlur.by + clipboardBlur.bh - clipboardBg.radius; width: clipboardBlur.active ? clipboardBg.radius : 0; height: clipboardBlur.active ? clipboardBg.radius : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: clipboardBlur.bx + clipboardBlur.bw; y: clipboardBlur.by + clipboardBlur.bh - r; width: clipboardBlur.active ? r : 0; height: clipboardBlur.active ? r : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: clipboardBlur.bx + clipboardBlur.bw; y: clipboardBlur.by + clipboardBlur.bh - r * 2; width: clipboardBlur.active ? r * 2 : 0; height: clipboardBlur.active ? r * 2 : 0; radius: r
+            intersection: Intersection.Subtract
+        }
+        Region {
+            x: clipboardBlur.bx + clipboardBlur.bw - clipboardBg.radius; y: clipboardBlur.by + clipboardBlur.bh - clipboardBg.radius; width: clipboardBlur.active ? clipboardBg.radius : 0; height: clipboardBlur.active ? clipboardBg.radius : 0
+        }
+
+        Region {
+            id: sessionBlur
+            readonly property bool active: shellBlurActive && sessionBg.visible
+            readonly property real bx: sessionBg.x + sessionBg.width * 0.5 * (1 - sessionBg.rawDeformMatrix.m11) + sessionBg.rawDeformMatrix.m14
+            readonly property real by: sessionBg.y + sessionBg.height * 0.5 * (1 - sessionBg.rawDeformMatrix.m22) + sessionBg.rawDeformMatrix.m24
+            readonly property real bw: sessionBg.width * sessionBg.rawDeformMatrix.m11
+            readonly property real bh: sessionBg.height * sessionBg.rawDeformMatrix.m22
+            x: bx
+            y: by
+            width: active ? Math.max(0, Math.min(root.width, bx + bw) - bx) : 0
+            height: active ? bh : 0
             radius: sessionBg.radius
         }
 
+        // True concave inverse-curve fillets for Session (right edge)
         Region {
-            x: popoutBg.x
-            y: popoutBg.y
-            width: shellBlurActive && panels.popouts.hasCurrent ? popoutBg.width : 0
-            height: shellBlurActive && panels.popouts.hasCurrent ? popoutBg.height : 0
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: sessionBlur.bx + sessionBlur.bw - r; y: sessionBlur.by - r; width: sessionBlur.active ? r : 0; height: sessionBlur.active ? r : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: sessionBlur.bx + sessionBlur.bw - r * 2; y: sessionBlur.by - r * 2; width: sessionBlur.active ? r * 2 : 0; height: sessionBlur.active ? r * 2 : 0; radius: r
+            intersection: Intersection.Subtract
+        }
+        Region {
+            x: sessionBlur.bx + sessionBlur.bw - sessionBg.radius; y: sessionBlur.by; width: sessionBlur.active ? sessionBg.radius : 0; height: sessionBlur.active ? sessionBg.radius : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: sessionBlur.bx + sessionBlur.bw - r; y: sessionBlur.by + sessionBlur.bh; width: sessionBlur.active ? r : 0; height: sessionBlur.active ? r : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: sessionBlur.bx + sessionBlur.bw - r * 2; y: sessionBlur.by + sessionBlur.bh; width: sessionBlur.active ? r * 2 : 0; height: sessionBlur.active ? r * 2 : 0; radius: r
+            intersection: Intersection.Subtract
+        }
+        Region {
+            x: sessionBlur.bx + sessionBlur.bw - sessionBg.radius; y: sessionBlur.by + sessionBlur.bh - sessionBg.radius; width: sessionBlur.active ? sessionBg.radius : 0; height: sessionBlur.active ? sessionBg.radius : 0
+        }
+
+        Region {
+            id: popoutBlur
+            readonly property bool active: shellBlurActive && popoutBg.visible
+            readonly property real bx: popoutBg.x + popoutBg.width * 0.5 * (1 - popoutBg.rawDeformMatrix.m11) + popoutBg.rawDeformMatrix.m14
+            readonly property real by: popoutBg.y + popoutBg.height * 0.5 * (1 - popoutBg.rawDeformMatrix.m22) + popoutBg.rawDeformMatrix.m24
+            readonly property real bw: popoutBg.width * popoutBg.rawDeformMatrix.m11
+            readonly property real bh: popoutBg.height * popoutBg.rawDeformMatrix.m22
+            readonly property int clampedX: Math.max(bar.implicitWidth, bx)
+            x: clampedX
+            y: by
+            width: active ? Math.max(0, bx + bw - clampedX) : 0
+            height: active ? bh : 0
             radius: popoutBg.radius
         }
 
+        // True concave inverse-curve fillets for Popouts (left edge against Bar, clamped to bar.implicitWidth so it never carves holes in the bar)
         Region {
-            x: utilsBg.x
-            y: utilsBg.y
-            width: shellBlurActive && root.screenState.utilities && panels.utilities.offsetScale < 0.99 ? utilsBg.width : 0
-            height: shellBlurActive && root.screenState.utilities && panels.utilities.offsetScale < 0.99 ? utilsBg.height : 0
+            readonly property bool active: popoutBlur.active && !panels.popouts.isDetached
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: bar.implicitWidth; y: popoutBlur.by - r; width: active ? r : 0; height: active ? r : 0
+        }
+        Region {
+            readonly property bool active: popoutBlur.active && !panels.popouts.isDetached
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: bar.implicitWidth; y: popoutBlur.by - r * 2; width: active ? r * 2 : 0; height: active ? r * 2 : 0; radius: r
+            intersection: Intersection.Subtract
+        }
+        Region {
+            readonly property bool active: popoutBlur.active && !panels.popouts.isDetached
+            x: bar.implicitWidth; y: popoutBlur.by; width: active ? popoutBg.radius : 0; height: active ? popoutBg.radius : 0
+        }
+        Region {
+            readonly property bool active: popoutBlur.active && !panels.popouts.isDetached
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: bar.implicitWidth; y: popoutBlur.by + popoutBlur.bh; width: active ? r : 0; height: active ? r : 0
+        }
+        Region {
+            readonly property bool active: popoutBlur.active && !panels.popouts.isDetached
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: bar.implicitWidth; y: popoutBlur.by + popoutBlur.bh; width: active ? r * 2 : 0; height: active ? r * 2 : 0; radius: r
+            intersection: Intersection.Subtract
+        }
+        Region {
+            readonly property bool active: popoutBlur.active && !panels.popouts.isDetached
+            x: bar.implicitWidth; y: popoutBlur.by + popoutBlur.bh - popoutBg.radius; width: active ? popoutBg.radius : 0; height: active ? popoutBg.radius : 0
+        }
+
+        Region {
+            id: utilsBlur
+            readonly property bool active: shellBlurActive && utilsBg.visible
+            readonly property real bx: utilsBg.x + utilsBg.width * 0.5 * (1 - utilsBg.rawDeformMatrix.m11) + utilsBg.rawDeformMatrix.m14
+            readonly property real by: utilsBg.y + utilsBg.height * 0.5 * (1 - utilsBg.rawDeformMatrix.m22) + utilsBg.rawDeformMatrix.m24
+            readonly property real bw: utilsBg.width * utilsBg.rawDeformMatrix.m11
+            readonly property real bh: utilsBg.height * utilsBg.rawDeformMatrix.m22
+            x: bx
+            y: by
+            width: active ? bw : 0
+            height: active ? Math.max(0, Math.min(root.height, by + bh) - by) : 0
             radius: utilsBg.radius
         }
 
+        // True concave inverse-curve fillets & corner fill for Utilities (bottom-right corner)
         Region {
-            x: osdBg.x
-            y: osdBg.y
-            width: shellBlurActive && (root.screenState.osd || (panels.osd && panels.osd.offsetScale < 0.99)) ? osdBg.width : 0
-            height: shellBlurActive && (root.screenState.osd || (panels.osd && panels.osd.offsetScale < 0.99)) ? osdBg.height : 0
-            radius: osdBg.radius
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: utilsBlur.bx + utilsBlur.bw - r; y: utilsBlur.by - r; width: utilsBlur.active ? r : 0; height: utilsBlur.active ? r : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: utilsBlur.bx + utilsBlur.bw - r * 2; y: utilsBlur.by - r * 2; width: utilsBlur.active ? r * 2 : 0; height: utilsBlur.active ? r * 2 : 0; radius: r
+            intersection: Intersection.Subtract
+        }
+        Region {
+            x: utilsBlur.bx + utilsBlur.bw - utilsBg.radius; y: utilsBlur.by; width: utilsBlur.active ? utilsBg.radius : 0; height: utilsBlur.active ? utilsBg.radius : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: utilsBlur.bx - r; y: utilsBlur.by + utilsBlur.bh - r; width: utilsBlur.active ? r : 0; height: utilsBlur.active ? r : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: utilsBlur.bx - r * 2; y: utilsBlur.by + utilsBlur.bh - r * 2; width: utilsBlur.active ? r * 2 : 0; height: utilsBlur.active ? r * 2 : 0; radius: r
+            intersection: Intersection.Subtract
+        }
+        Region {
+            x: utilsBlur.bx; y: utilsBlur.by + utilsBlur.bh - utilsBg.radius; width: utilsBlur.active ? utilsBg.radius : 0; height: utilsBlur.active ? utilsBg.radius : 0
+        }
+        Region {
+            x: utilsBlur.bx + utilsBlur.bw - utilsBg.radius; y: utilsBlur.by + utilsBlur.bh - utilsBg.radius; width: utilsBlur.active ? utilsBg.radius : 0; height: utilsBlur.active ? utilsBg.radius : 0
         }
 
         Region {
-            x: notifsBg.x
-            y: notifsBg.y
-            width: shellBlurActive && panels.notifications.visible ? notifsBg.width : 0
-            height: shellBlurActive && panels.notifications.visible ? notifsBg.height : 0
+            id: osdBlur
+            readonly property bool active: shellBlurActive && osdBg.visible
+            readonly property real bx: osdBg.x + osdBg.width * 0.5 * (1 - osdBg.rawDeformMatrix.m11) + osdBg.rawDeformMatrix.m14
+            readonly property real by: osdBg.y + osdBg.height * 0.5 * (1 - osdBg.rawDeformMatrix.m22) + osdBg.rawDeformMatrix.m24
+            readonly property real bw: osdBg.width * osdBg.rawDeformMatrix.m11
+            readonly property real bh: osdBg.height * osdBg.rawDeformMatrix.m22
+            x: bx
+            y: by
+            width: active ? Math.max(0, Math.min(root.width, bx + bw) - bx) : 0
+            height: active ? bh : 0
+            radius: osdBg.radius
+        }
+
+        // True concave inverse-curve fillets for OSD (right edge)
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: osdBlur.bx + osdBlur.bw - r; y: osdBlur.by - r; width: osdBlur.active ? r : 0; height: osdBlur.active ? r : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: osdBlur.bx + osdBlur.bw - r * 2; y: osdBlur.by - r * 2; width: osdBlur.active ? r * 2 : 0; height: osdBlur.active ? r * 2 : 0; radius: r
+            intersection: Intersection.Subtract
+        }
+        Region {
+            x: osdBlur.bx + osdBlur.bw - osdBg.radius; y: osdBlur.by; width: osdBlur.active ? osdBg.radius : 0; height: osdBlur.active ? osdBg.radius : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: osdBlur.bx + osdBlur.bw - r; y: osdBlur.by + osdBlur.bh; width: osdBlur.active ? r : 0; height: osdBlur.active ? r : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: osdBlur.bx + osdBlur.bw - r * 2; y: osdBlur.by + osdBlur.bh; width: osdBlur.active ? r * 2 : 0; height: osdBlur.active ? r * 2 : 0; radius: r
+            intersection: Intersection.Subtract
+        }
+        Region {
+            x: osdBlur.bx + osdBlur.bw - osdBg.radius; y: osdBlur.by + osdBlur.bh - osdBg.radius; width: osdBlur.active ? osdBg.radius : 0; height: osdBlur.active ? osdBg.radius : 0
+        }
+
+        Region {
+            id: notifsBlur
+            readonly property bool active: shellBlurActive && notifsBg.visible
+            readonly property int bx: Math.floor(notifsBg.x + notifsBg.width * 0.5 * (1 - notifsBg.rawDeformMatrix.m11) + notifsBg.rawDeformMatrix.m14)
+            readonly property int by: Math.floor(notifsBg.y + notifsBg.height * 0.5 * (1 - notifsBg.rawDeformMatrix.m22) + notifsBg.rawDeformMatrix.m24)
+            readonly property int bw: Math.ceil(notifsBg.width * notifsBg.rawDeformMatrix.m11)
+            readonly property int bh: Math.ceil(notifsBg.height * notifsBg.rawDeformMatrix.m22)
+            x: bx
+            y: by
+            width: active ? bw : 0
+            height: active ? bh : 0
             radius: notifsBg.radius
+        }
+
+        // True concave inverse-curve fillets & corner fill for Notifications (top-right corner)
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: notifsBlur.bx - r; y: 0; width: notifsBlur.active ? r : 0; height: notifsBlur.active ? r : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: notifsBlur.bx - r * 2; y: 0; width: notifsBlur.active ? r * 2 : 0; height: notifsBlur.active ? r * 2 : 0; radius: r
+            intersection: Intersection.Subtract
+        }
+        Region {
+            x: notifsBlur.bx; y: 0; width: notifsBlur.active ? notifsBg.radius : 0; height: notifsBlur.active ? Math.max(0, notifsBlur.by + notifsBg.radius) : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: notifsBlur.bx + notifsBlur.bw - r; y: notifsBlur.by + notifsBlur.bh; width: notifsBlur.active ? r : 0; height: notifsBlur.active ? r : 0
+        }
+        Region {
+            readonly property int r: Math.max(4, Math.round(blobGroup.smoothing * 0.65))
+            x: notifsBlur.bx + notifsBlur.bw - r * 2; y: notifsBlur.by + notifsBlur.bh; width: notifsBlur.active ? r * 2 : 0; height: notifsBlur.active ? r * 2 : 0; radius: r
+            intersection: Intersection.Subtract
+        }
+        Region {
+            x: notifsBlur.bx + notifsBlur.bw - notifsBg.radius; y: notifsBlur.by + notifsBlur.bh - notifsBg.radius; width: notifsBlur.active ? Math.max(0, root.width - (notifsBlur.bx + notifsBlur.bw - notifsBg.radius)) : 0; height: notifsBlur.active ? notifsBg.radius : 0
+        }
+        Region {
+            x: notifsBlur.bx + notifsBlur.bw - notifsBg.radius; y: 0; width: notifsBlur.active ? Math.max(0, root.width - (notifsBlur.bx + notifsBlur.bw - notifsBg.radius)) : 0; height: notifsBlur.active ? Math.max(0, notifsBlur.by + notifsBg.radius) : 0
         }
     }
 }

@@ -637,6 +637,11 @@ void Compositor::load() {
         setShellBlurNoise(0.02);
         setShellBlurSaturation(1.5);
     }
+    // Clean up any temporary nilastia-drawers-blur rule so nilastia-drawers manages blur directly
+    if (layerRulesContent.contains(QStringLiteral("nilastia-drawers-blur"))) {
+        layerRulesContent = setLayerRuleBlur(layerRulesContent, m_layer_blur_enabled, m_shell_blur_noise, m_shell_blur_saturation, m_blur_xray);
+        writeFileContent(QStringLiteral("80-layer-rules.kdl"), layerRulesContent);
+    }
 
     // Corner Radius, Clip, Opacities, Blur rule Load via new tagged blocks
     QString geomBlock = getBlockByTag(windowRulesContent, QStringLiteral("ii-managed-geometry-rules"));
