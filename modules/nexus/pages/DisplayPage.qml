@@ -352,7 +352,7 @@ PageBase {
             id: periodicRefreshTimer
             interval: 2000
             repeat: true
-            running: true
+            running: root.visible
             onTriggered: {
                 if (!refreshProcess.running && !applyProcess.running) {
                     refreshProcess.running = true;
@@ -583,7 +583,7 @@ PageBase {
                 text: qsTr("Variable Refresh Rate")
                 subtext: qsTr("On-demand FreeSync / G-Sync (engages in games, locks 144Hz on desktop)")
                 checked: root.vrrEnabled
-                visible: !activeOutputInfo || (!activeOutputInfo.off && root.vrrSupported)
+                visible: Boolean(!activeOutputInfo || (!activeOutputInfo.off && root.vrrSupported))
                 onToggled: {
                     root.applyChange(null, root.currentScale, checked, false);
                 }

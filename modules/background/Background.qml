@@ -123,6 +123,10 @@ Item {
                     id: lockedDepthForeground
                     z: 2
                     anchors.fill: parent
+                    readonly property real dScale: Config.background.depthScale
+                    readonly property real dOffsetX: Config.background.depthOffsetX
+                    readonly property real dOffsetY: Config.background.depthOffsetY
+                    readonly property real dOpacity: Config.background.depthOpacity
                     visible: Config.background.depthEnabled && Config.background.depthForegroundPath !== "" && Time.clockLockPosition
                     source: {
                         if (!visible)
@@ -130,23 +134,23 @@ Item {
                         const p = Config.background.depthForegroundPath;
                         return p.startsWith("file://") ? p : ("file://" + p);
                     }
+                    sourceSize: Qt.size(Math.max(1, width), Math.max(1, height))
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     smooth: true
-                    cache: false
                     transform: [
                         Scale {
                             origin.x: lockedDepthForeground.width / 2
                             origin.y: lockedDepthForeground.height / 2
-                            xScale: Config.background.depthScale
-                            yScale: Config.background.depthScale
+                            xScale: lockedDepthForeground.dScale
+                            yScale: lockedDepthForeground.dScale
                         },
                         Translate {
-                            x: Config.background.depthOffsetX
-                            y: Config.background.depthOffsetY
+                            x: lockedDepthForeground.dOffsetX
+                            y: lockedDepthForeground.dOffsetY
                         }
                     ]
-                    opacity: Config.background.depthOpacity * (Time.isStorageLoaded ? 1.0 : 0.0)
+                    opacity: dOpacity * (Time.isStorageLoaded ? 1.0 : 0.0)
                     Behavior on opacity {
                         Anim {
                             type: Anim.DefaultEffects
@@ -160,7 +164,7 @@ Item {
 
                     asynchronous: true
                     anchors.fill: parent
-                    active: Config.background.wallpaperEnabled
+                    active: Config.background.wallpaperEnabled && (opacity > 0 || Config.background.backdropHideWallpaper || (Config.background.backdropEnabled && Hypr.inOverview))
 
                     opacity: (Config.background.backdropHideWallpaper || (Config.background.backdropEnabled && Hypr.inOverview)) ? 1.0 : 0.0
                     visible: opacity > 0
@@ -453,6 +457,10 @@ Item {
                 id: depthForeground
                 z: 2
                 anchors.fill: parent
+                readonly property real dScale: Config.background.depthScale
+                readonly property real dOffsetX: Config.background.depthOffsetX
+                readonly property real dOffsetY: Config.background.depthOffsetY
+                readonly property real dOpacity: Config.background.depthOpacity
                 visible: Config.background.depthEnabled && Config.background.depthForegroundPath !== "" && !Time.clockLockPosition
                 source: {
                     if (!visible)
@@ -460,23 +468,23 @@ Item {
                     const p = Config.background.depthForegroundPath;
                     return p.startsWith("file://") ? p : ("file://" + p);
                 }
+                sourceSize: Qt.size(Math.max(1, width), Math.max(1, height))
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 smooth: true
-                cache: false
                 transform: [
                     Scale {
                         origin.x: depthForeground.width / 2
                         origin.y: depthForeground.height / 2
-                        xScale: Config.background.depthScale
-                        yScale: Config.background.depthScale
+                        xScale: depthForeground.dScale
+                        yScale: depthForeground.dScale
                     },
                     Translate {
-                        x: Config.background.depthOffsetX
-                        y: Config.background.depthOffsetY
+                        x: depthForeground.dOffsetX
+                        y: depthForeground.dOffsetY
                     }
                 ]
-                opacity: Config.background.depthOpacity * (Time.isStorageLoaded ? 1.0 : 0.0)
+                opacity: dOpacity * (Time.isStorageLoaded ? 1.0 : 0.0)
                 Behavior on opacity {
                     Anim {
                         type: Anim.DefaultEffects

@@ -69,6 +69,7 @@ Item {
             model: 12
 
             Item {
+                required property int index
                 anchors.centerIn: parent
                 width: 1
                 height: 1

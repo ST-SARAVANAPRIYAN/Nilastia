@@ -141,6 +141,7 @@ ColumnLayout {
                     anchors.centerIn: parent
                     width: item ? item.implicitWidth : 0
                     height: item ? item.implicitHeight : 0
+                    active: gallery.visible
                     asynchronous: true
                     source: card.isCustom
                         ? card.modelData.path
