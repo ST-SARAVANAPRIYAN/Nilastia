@@ -10,6 +10,7 @@ import qs.components.controls
 import qs.services
 import qs.utils
 import qs.modules.nexus.common
+import "../../dashboard/media"
 
 PageBase {
     id: root
@@ -82,6 +83,7 @@ PageBase {
             Layout.topMargin: Tokens.spacing.small
             implicitHeight: heroCol.implicitHeight + Tokens.padding.large * 2
             radius: Tokens.rounding.extraLarge
+            clip: true
 
             readonly property bool isError: Updates.errorMessage.length > 0 && !Updates.checking && !Updates.updating
             color: isError
@@ -96,6 +98,17 @@ PageBase {
             readonly property color subColor: isError
                 ? Colours.palette.m3onErrorContainer
                 : (Updates.updateAvailable ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurfaceVariant)
+
+            // Floating Material 3 shapes matching Media dashboard (active only while visible)
+            BackgroundShapes {
+                anchors.fill: parent
+                count: 10
+                minSize: 28
+                maxSize: 78
+                minSpeed: 5
+                maxSpeed: 16
+                animate: root.visible
+            }
 
             ColumnLayout {
                 id: heroCol
@@ -224,6 +237,85 @@ PageBase {
                         onClicked: Updates.openOnGithub(Updates.githubCommitsUrl())
                     }
                 }
+
+                // Material 3 Wavy Loading Bar
+                RowLayout {
+                    visible: Updates.checking || Updates.updating
+                    Layout.fillWidth: true
+                    spacing: Tokens.spacing.small
+
+                    Canvas {
+                        id: wavyBar
+                        Layout.fillWidth: true
+                        implicitHeight: 14
+
+                        property real phase: 0
+                        property real progress: Updates.updating && Updates.buildProgress >= 0
+                            ? Updates.buildProgress / 100.0
+                            : -1
+
+                        onPhaseChanged: requestPaint()
+                        onProgressChanged: requestPaint()
+                        onWidthChanged: requestPaint()
+
+                        NumberAnimation on phase {
+                            from: 0
+                            to: Math.PI * 2
+                            duration: 900
+                            loops: Animation.Infinite
+                            running: root.visible && (Updates.checking || Updates.updating)
+                        }
+
+                        onPaint: {
+                            const ctx = getContext("2d");
+                            ctx.clearRect(0, 0, width, height);
+                            const cy = height / 2;
+                            const amp = 3.2;
+                            const freq = 0.16;
+
+                            // Background track
+                            ctx.strokeStyle = Qt.alpha(heroCard.fgColor, 0.22);
+                            ctx.lineWidth = 3;
+                            ctx.lineCap = "round";
+                            ctx.beginPath();
+                            ctx.moveTo(4, cy);
+                            ctx.lineTo(width - 4, cy);
+                            ctx.stroke();
+
+                            // Active one-directional left-to-right wavy progress
+                            const segW = width * 0.38;
+                            const t = phase / (Math.PI * 2); // 0 -> 1 monotonically
+                            const rawStart = progress >= 0 ? 4 : (-segW + t * (width + segW));
+                            const rawEnd = progress >= 0
+                                ? Math.max(8, 4 + (width - 8) * Math.max(0.05, progress))
+                                : rawStart + segW;
+                            const startX = Math.max(4, rawStart);
+                            const endX = Math.min(width - 4, rawEnd);
+
+                            if (endX > startX) {
+                                ctx.strokeStyle = heroCard.fgColor;
+                                ctx.lineWidth = 3.5;
+                                ctx.lineCap = "round";
+                                ctx.beginPath();
+                                for (let x = startX; x <= endX; x += 2) {
+                                    const y = cy + Math.sin(x * freq - phase) * amp;
+                                    if (x === startX)
+                                        ctx.moveTo(x, y);
+                                    else
+                                        ctx.lineTo(x, y);
+                                }
+                                ctx.stroke();
+                            }
+                        }
+                    }
+
+                    StyledText {
+                        visible: Updates.updating && Updates.buildProgress >= 0
+                        text: `${Updates.buildProgress}%`
+                        font: Tokens.font.mono.small
+                        color: heroCard.fgColor
+                    }
+                }
             }
         }
 
@@ -258,18 +350,27 @@ PageBase {
                 }
 
                 StyledRect {
-                    visible: root.showLogs || Updates.updating
+                    visible: implicitHeight > 0
                     Layout.fillWidth: true
-                    implicitHeight: Math.min(220, logText.implicitHeight + Tokens.padding.medium * 2)
+                    implicitHeight: root.showLogs ? Math.min(220, logText.implicitHeight + Tokens.padding.medium * 2) : 0
+                    opacity: root.showLogs ? 1.0 : 0.0
                     radius: Tokens.rounding.medium
                     color: Colours.palette.m3surfaceContainerLowest
                     clip: true
 
+                    Behavior on implicitHeight { Anim {} }
+                    Behavior on opacity { Anim { type: Anim.DefaultEffects } }
+
                     Flickable {
+                        id: logFlickable
                         anchors.fill: parent
                         anchors.margins: Tokens.padding.medium
                         contentHeight: logText.implicitHeight
                         clip: true
+                        onContentHeightChanged: {
+                            if (contentHeight > height)
+                                contentY = contentHeight - height;
+                        }
 
                         StyledText {
                             id: logText
@@ -280,6 +381,52 @@ PageBase {
                             wrapMode: Text.WrapAnywhere
                         }
                     }
+                }
+            }
+        }
+
+        // Release Notes / Changelog Details Card
+        SectionHeader {
+            visible: Updates.releaseNotes !== "" || Updates.diffSummary !== ""
+            text: qsTr("Release Notes")
+        }
+
+        StyledRect {
+            visible: Updates.releaseNotes !== "" || Updates.diffSummary !== ""
+            Layout.fillWidth: true
+            implicitHeight: notesCol.implicitHeight + Tokens.padding.medium * 2
+            radius: Tokens.rounding.large
+            color: Colours.palette.m3surfaceContainer
+
+            ColumnLayout {
+                id: notesCol
+                anchors.fill: parent
+                anchors.margins: Tokens.padding.medium
+                spacing: Tokens.spacing.small
+
+                StyledRect {
+                    visible: Updates.diffSummary !== ""
+                    implicitWidth: diffLbl.implicitWidth + Tokens.padding.medium * 2
+                    implicitHeight: diffLbl.implicitHeight + Tokens.padding.extraSmall * 2
+                    radius: Tokens.rounding.small
+                    color: Colours.palette.m3secondaryContainer
+
+                    StyledText {
+                        id: diffLbl
+                        anchors.centerIn: parent
+                        text: Updates.diffSummary
+                        font: Tokens.font.mono.small
+                        color: Colours.palette.m3onSecondaryContainer
+                    }
+                }
+
+                StyledText {
+                    visible: Updates.releaseNotes !== ""
+                    Layout.fillWidth: true
+                    text: Updates.releaseNotes
+                    font: Tokens.font.body.small
+                    color: Colours.palette.m3onSurfaceVariant
+                    wrapMode: Text.Wrap
                 }
             }
         }
@@ -343,6 +490,15 @@ PageBase {
                             font: Tokens.font.body.medium
                             color: Colours.palette.m3onSurface
                             elide: Text.ElideRight
+                        }
+
+                        StyledText {
+                            visible: (commitCard.modelData.body || "") !== ""
+                            Layout.fillWidth: true
+                            text: commitCard.modelData.body || ""
+                            font: Tokens.font.body.small
+                            color: Colours.palette.m3onSurfaceVariant
+                            wrapMode: Text.Wrap
                         }
 
                         StyledText {

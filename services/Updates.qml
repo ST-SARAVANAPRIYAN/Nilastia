@@ -26,6 +26,9 @@ Singleton {
     property var pendingCommits: []
     property var recentCommits: []
     property var updateLogs: []
+    property string releaseNotes: ""
+    property string diffSummary: ""
+    property int buildProgress: -1
 
     property alias autoCheckEnabled: settings.autoCheckEnabled
     property alias notificationsEnabled: settings.notificationsEnabled
@@ -104,10 +107,28 @@ Singleton {
         if (updating || checking)
             return;
         updating = true;
+        buildProgress = 0;
         errorMessage = "";
         updateLogs = [qsTr("$ nilastia update --noconfirm")];
         statusMessage = qsTr("Installing updates...");
         updateProc.running = true;
+    }
+
+    function appendUpdateLog(line: string): void {
+        const clean = line.trim();
+        if (!clean)
+            return;
+        const m = clean.match(/\[\s*(\d{1,3})%\]/);
+        if (m) {
+            const pct = parseInt(m[1], 10);
+            if (!isNaN(pct))
+                root.buildProgress = Math.max(0, Math.min(100, pct));
+        }
+        const next = root.updateLogs.slice();
+        next.push(clean);
+        if (next.length > 150)
+            next.splice(0, next.length - 150);
+        root.updateLogs = next;
     }
 
     function openInteractiveUpdate(): void {
@@ -123,22 +144,43 @@ Singleton {
         const out = [];
         if (!block)
             return out;
-        const lines = block.split("\n");
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i].trim();
-            if (!line)
+        const records = block.split("\x1e");
+        for (let i = 0; i < records.length; i++) {
+            const rec = records[i].trim();
+            if (!rec)
                 continue;
-            const parts = line.split("\x1f");
+            const parts = rec.split("\x1f");
             if (parts.length >= 4) {
                 out.push({
-                    hash: parts[0],
-                    subject: parts[1],
-                    author: parts[2],
-                    relTime: parts[3]
+                    hash: parts[0].trim(),
+                    subject: parts[1].trim(),
+                    author: parts[2].trim(),
+                    relTime: parts[3].trim(),
+                    body: (parts[4] || "").trim()
                 });
             }
         }
         return out;
+    }
+
+    function extractLatestChangelog(raw: string): string {
+        if (!raw)
+            return "";
+        const lines = raw.split("\n");
+        const out = [];
+        let capturing = false;
+        for (let i = 0; i < lines.length; i++) {
+            const l = lines[i];
+            if (l.startsWith("## ")) {
+                if (capturing)
+                    break;
+                capturing = true;
+                out.push(l);
+            } else if (capturing) {
+                out.push(l);
+            }
+        }
+        return out.join("\n").trim();
     }
 
     function formatLastChecked(nowMs: double): string {
@@ -230,25 +272,31 @@ Singleton {
             "LOCAL=$(git -C \"$1\" rev-parse --short HEAD 2>/dev/null || true) && " +
             "REMOTE=$(git -C \"$1\" rev-parse --short \"origin/$2\" 2>/dev/null || true) && " +
             "COUNT=$(git -C \"$1\" rev-list --count \"HEAD..origin/$2\" 2>/dev/null || echo 0) && " +
-            "printf 'LOCAL=%s\\nREMOTE=%s\\nCOUNT=%s\\n' \"$LOCAL\" \"$REMOTE\" \"$COUNT\" && " +
+            "DIFFSTAT=$(git -C \"$1\" diff --shortstat \"HEAD..origin/$2\" 2>/dev/null | xargs || true) && " +
+            "printf 'LOCAL=%s\\nREMOTE=%s\\nCOUNT=%s\\nDIFFSTAT=%s\\n' \"$LOCAL\" \"$REMOTE\" \"$COUNT\" \"$DIFFSTAT\" && " +
             "echo '__PENDING__' && " +
-            "git -C \"$1\" log -n 20 --format='%h\x1f%s\x1f%an\x1f%ar' \"HEAD..origin/$2\" 2>/dev/null || true && " +
+            "git -C \"$1\" log -n 20 --format='%h\x1f%s\x1f%an\x1f%ar\x1f%b\x1e' \"HEAD..origin/$2\" 2>/dev/null || true && " +
             "echo '__RECENT__' && " +
-            "git -C \"$1\" log -n 8 --format='%h\x1f%s\x1f%an\x1f%ar' HEAD 2>/dev/null || true",
+            "git -C \"$1\" log -n 8 --format='%h\x1f%s\x1f%an\x1f%ar\x1f%b\x1e' HEAD 2>/dev/null || true && " +
+            "echo '__CHANGELOG__' && " +
+            "(git -C \"$1\" show \"origin/$2:CHANGELOG.md\" 2>/dev/null || cat \"$1/CHANGELOG.md\" 2>/dev/null || true)",
             "_", root.repoDir, root.branch || "main"
         ]
         stdout: StdioCollector {
             onStreamFinished: {
                 const pendingMarker = "__PENDING__\n";
                 const recentMarker = "__RECENT__\n";
+                const changelogMarker = "__CHANGELOG__\n";
                 const pIdx = text.indexOf(pendingMarker);
                 const rIdx = text.indexOf(recentMarker);
+                const cIdx = text.indexOf(changelogMarker);
 
                 const headerText = pIdx >= 0 ? text.slice(0, pIdx) : text;
                 for (const l of headerText.split("\n")) {
                     if (l.startsWith("LOCAL=")) root.localRev = l.slice(6).trim();
                     else if (l.startsWith("REMOTE=")) root.remoteRev = l.slice(7).trim();
                     else if (l.startsWith("COUNT=")) root.behindCount = parseInt(l.slice(6).trim(), 10) || 0;
+                    else if (l.startsWith("DIFFSTAT=")) root.diffSummary = l.slice(9).trim();
                 }
 
                 if (pIdx >= 0 && rIdx > pIdx) {
@@ -259,8 +307,16 @@ Singleton {
                 }
 
                 if (rIdx >= 0) {
-                    const rBlock = text.slice(rIdx + recentMarker.length);
+                    const rEnd = cIdx > rIdx ? cIdx : text.length;
+                    const rBlock = text.slice(rIdx + recentMarker.length, rEnd);
                     root.recentCommits = root.parseCommitLines(rBlock);
+                }
+
+                if (cIdx >= 0) {
+                    const cBlock = text.slice(cIdx + changelogMarker.length);
+                    root.releaseNotes = root.extractLatestChangelog(cBlock);
+                } else {
+                    root.releaseNotes = "";
                 }
             }
         }
@@ -303,29 +359,14 @@ Singleton {
             "BIN=$(command -v nilastia 2>/dev/null || echo \"$HOME/.local/bin/nilastia\"); exec \"$BIN\" update --noconfirm"
         ]
         stdout: SplitParser {
-            onRead: line => {
-                const clean = line.trim();
-                if (!clean) return;
-                const next = root.updateLogs.slice();
-                next.push(clean);
-                if (next.length > 120)
-                    next.splice(0, next.length - 120);
-                root.updateLogs = next;
-            }
+            onRead: line => root.appendUpdateLog(line)
         }
         stderr: SplitParser {
-            onRead: line => {
-                const clean = line.trim();
-                if (!clean) return;
-                const next = root.updateLogs.slice();
-                next.push(clean);
-                if (next.length > 120)
-                    next.splice(0, next.length - 120);
-                root.updateLogs = next;
-            }
+            onRead: line => root.appendUpdateLog(line)
         }
         onExited: code => {
             root.updating = false;
+            root.buildProgress = -1;
             if (code === 0) {
                 root.statusMessage = qsTr("Update complete! Restarting shell...");
                 if (typeof Toaster !== "undefined" && Toaster) {
